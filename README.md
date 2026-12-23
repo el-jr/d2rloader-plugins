@@ -4,21 +4,39 @@ A collection of Diablo II: Resurrected client plugins written for [D2RLoader](ht
 
 Built and verified against **D2RLoader `v1.4.2-beta`** / **PluginSDK `v0.6.0`** (D2R `3.4.95041`, build `95041`).
 
-| Plugin | Version | Folder | Description |
-| --- | --- | --- | --- |
-| **Map Seed Manager** (`map-seed-manager`) | `3.5.1` | [`map-seed-manager/`](map-seed-manager/) | Offline map seed browser, favorites/recent history, difficulty sync, controller support, and `always_generate_new_maps` toggle on the Character Select screen. Automatically disables itself when `d2rloader.keep_maps_per_difficulty` is enabled. |
-| **Show Items HUD Button** (`show-items-button`) | `2.0.3` | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
-| **Walk Only Left Click** (`walk-only-left-click`) | `1.1.1` | [`walk-only-left-click/`](walk-only-left-click/) | Turns Throw (skill ID `2`) on left click into Walk/Interact Only: ignores monsters, monster corpses, and optionally living players while keeping portals, shrines, doors, chests, waypoints, ground items, NPCs, and player corpses interactable. |
+| Plugin | Latest | Downloads | Folder | Description |
+| --- | --- | --- | --- | --- |
+| **Map Seed Manager** (`map-seed-manager`) | `3.5.1` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/map-seed-manager-v3.5.1) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager) · [Older (≤3.5.0-beta.1)](https://github.com/el-jr/d2rl-map-seed-manager/releases) | [`map-seed-manager/`](map-seed-manager/) | Offline map seed browser, favorites/recent history, difficulty sync, controller support, and `always_generate_new_maps` toggle on the Character Select screen. Automatically disables itself when `d2rloader.keep_maps_per_difficulty` is enabled. |
+| **Show Items HUD Button** (`show-items-button`) | `2.0.3` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/show-items-button-v2.0.3) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=show-items-button) · [Older (≤2.0.2)](https://github.com/el-jr/d2rl-show-items-button/releases) | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
+| **Walk Only Left Click** (`walk-only-left-click`) | `1.1.1` | [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=walk-only-left-click) *(coming soon)* | [`walk-only-left-click/`](walk-only-left-click/) | Turns Throw (skill ID `2`) on left click into Walk/Interact Only: ignores monsters, monster corpses, and optionally living players while keeping portals, shrines, doors, chests, waypoints, ground items, NPCs, and player corpses interactable. |
+
+## Downloading New & Previous Releases
+
+### Option 1: D2RLoader Plugin Hub (Recommended)
+Install and update directly from the [D2RLoader Plugin Hub](https://d2rloader.net) inside D2RLoader.
+
+### Option 2: Manual Download from GitHub Releases
+Because this repository hosts multiple plugins, each plugin's releases are tagged with its folder name (`<plugin>-v<version>`):
+
+1. Open the filtered Releases page for the plugin you want:
+   - **Map Seed Manager:** [Latest & recent releases](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager) · [Legacy releases (`v3.5.0-beta.1` and earlier)](https://github.com/el-jr/d2rl-map-seed-manager/releases)
+   - **Show Items HUD Button:** [Latest & recent releases](https://github.com/el-jr/d2rloader-plugins/releases?q=show-items-button) · [Legacy releases (`v2.0.2` and earlier)](https://github.com/el-jr/d2rl-show-items-button/releases)
+   - **Walk Only Left Click:** [All releases](https://github.com/el-jr/d2rloader-plugins/releases?q=walk-only-left-click)
+   - Or browse [all releases across all plugins](https://github.com/el-jr/d2rloader-plugins/releases).
+2. Find the version you want (the top entry is the newest; scroll down for previous versions).
+3. Expand **Assets** under that release and download the `.zip` file (e.g., `d2rl-map-seed-manager-v3.5.1.zip`).
+4. Open the `.zip` and copy `d2rloader/plugins/<plugin>.dll` into your `<Diablo II Resurrected>/d2rloader/plugins/` folder.
 
 ## Installing
 
-Copy the desired `<plugin>.dll` into:
+1. Close Diablo II: Resurrected.
+2. Copy the desired `<plugin>.dll` from the downloaded release `.zip` into:
 
 ```text
 <Diablo II Resurrected>/d2rloader/plugins/
 ```
 
-Launch D2R through D2RLoader. All plugins are marked client-side and generate their own log file in `d2rloader/logs/`.
+3. Launch D2R through D2RLoader. All plugins are marked client-side and generate their own log file in `d2rloader/logs/`.
 
 ## Building
 

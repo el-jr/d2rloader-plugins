@@ -15,12 +15,20 @@ Bookmark great Lower Kurast, Mephisto, or Andariel map layouts with custom title
 - **Difficulty Sync**: Optionally syncs the character save's active difficulty when applying a seed saved from another difficulty.
 - **Client-Side Only**: Marked `D2RL::PluginFlags::Client` and operates on offline single-player characters (untested on multiplayer).
 
+## Downloads
+
+- **Latest release:** [Map Seed Manager v3.5.1](https://github.com/el-jr/d2rloader-plugins/releases/tag/map-seed-manager-v3.5.1)
+- **All releases (new & previous):** [Filter Releases by `map-seed-manager`](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager)
+- **Older archive (`v3.5.0-beta.1` and earlier):** [Legacy `d2rl-map-seed-manager` Releases](https://github.com/el-jr/d2rl-map-seed-manager/releases)
+
+Expand **Assets** on any release and download the `.zip` file.
+
 ## Installation
 
 Requires D2RLoader 1.4.0+.
 
 1. Close Diablo II: Resurrected.
-2. Copy `d2rl-map-seed-manager.dll` into `<D2R>/d2rloader/plugins/`.
+2. Open the downloaded `.zip` and copy `d2rloader/plugins/d2rl-map-seed-manager.dll` into `<D2R>/d2rloader/plugins/`.
 3. Launch Diablo II: Resurrected through D2RLoader.
 
 ## Configuration
