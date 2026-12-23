@@ -38,6 +38,14 @@ Then run:
 ./<plugin-folder>/build.sh
 ```
 
+## Releasing to D2RLoader Hub
+
+Publishing a non-prerelease GitHub Release with one of these tag prefixes automatically uploads its attached `.zip` asset and release notes to the D2RLoader Plugin Hub via [`.github/workflows/d2rloader-hub.yml`](.github/workflows/d2rloader-hub.yml):
+
+- `map-seed-manager-v<version>`
+- `show-items-button-v<version>`
+- `walk-only-left-click-v<version>` *(requires repository variable `WALK_ONLY_LEFT_CLICK_PLUGIN_ID`)*
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

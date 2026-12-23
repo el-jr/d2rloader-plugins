@@ -1,0 +1,83 @@
+name: Upload to the D2RLoader Plugin Hub
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload (e.g. map-seed-manager-v3.5.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve plugin ID and version from tag
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+          WALK_ONLY_PLUGIN_ID: ${{ vars.WALK_ONLY_LEFT_CLICK_PLUGIN_ID }}
+        run: |
+          case "$TAG" in
+            map-seed-manager-v*)
+              PLUGIN_ID="d6c81ac1-cc96-4569-9ae2-5a078b0089d4"
+              VERSION="${TAG#map-seed-manager-v}"
+              ;;
+            show-items-button-v*)
+              PLUGIN_ID="9a2c7096-ba7c-4f89-b103-f3ff99500fbb"
+              VERSION="${TAG#show-items-button-v}"
+              ;;
+            walk-only-left-click-v*)
+              PLUGIN_ID="$WALK_ONLY_PLUGIN_ID"
+              VERSION="${TAG#walk-only-left-click-v}"
+              if [[ -z "$PLUGIN_ID" ]]; then
+                echo "Error: Set repository variable WALK_ONLY_LEFT_CLICK_PLUGIN_ID to the Hub plugin ID for Walk Only Left Click." >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "Tag '$TAG' does not match a known plugin prefix (<plugin>-v<version>); skipping Hub upload."
+              echo "SKIP=true" >> "$GITHUB_ENV"
+              exit 0
+              ;;
+          esac
+          echo "SKIP=false" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "PLUGIN_ID=$PLUGIN_ID" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Download release zip asset and changelog
+        if: ${{ env.SKIP != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.zip" --dir release-assets
+          ZIP_FILE=$(find release-assets -maxdepth 1 -name "*.zip" | head -n 1)
+          if [[ -z "$ZIP_FILE" ]]; then
+            echo "Error: No .zip asset found on release $TAG" >&2
+            exit 1
+          fi
+          gh release view "$TAG" --repo "${{ github.repository }}" --json body --jq '.body' > release-assets/changelog.txt
+          echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload to D2RLoader Plugin Hub
+        if: ${{ env.SKIP != 'true' }}
+        env:
+          D2RLOADER_TOKEN: ${{ secrets.D2RLOADER_TOKEN }}
+        run: |
+          if [[ -z "$D2RLOADER_TOKEN" ]]; then
+            echo "Error: D2RLOADER_TOKEN secret is not set on this repository." >&2
+            exit 1
+          fi
+          DETAILS=$(jq -cn --arg version "$VERSION" --rawfile changelog release-assets/changelog.txt '{version: $version, changelog: $changelog}')
+          curl --fail-with-body --silent --show-error \
+            --request POST "https://d2rloader.net/api/v1/hub/plugins/$PLUGIN_ID/releases?consent=1" \
+            --header "Authorization: Bearer $D2RLOADER_TOKEN" \
+            --form-string "details=$DETAILS" \
+            --form "file=@$ZIP_FILE"
