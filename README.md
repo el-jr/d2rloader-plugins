@@ -1,0 +1,43 @@
+# D2RLoader Plugins
+
+A collection of Diablo II: Resurrected client plugins written for [D2RLoader](https://d2rloader.net). Each plugin lives in its own folder with full source code, assets, and build script.
+
+Built and verified against **D2RLoader `v1.4.2-beta`** / **PluginSDK `v0.6.0`** (D2R `3.4.95041`, build `95041`).
+
+| Plugin | Version | Folder | Description |
+| --- | --- | --- | --- |
+| **Map Seed Manager** (`map-seed-manager`) | `3.5.1` | [`map-seed-manager/`](map-seed-manager/) | Offline map seed browser, favorites/recent history, difficulty sync, controller support, and `always_generate_new_maps` toggle on the Character Select screen. Automatically disables itself when `d2rloader.keep_maps_per_difficulty` is enabled. |
+| **Show Items HUD Button** (`show-items-button`) | `2.0.2` | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
+| **Walk Only Left Click** (`walk-only-left-click`) | `1.1.1` | [`walk-only-left-click/`](walk-only-left-click/) | Turns Throw (skill ID `2`) on left click into Walk/Interact Only: ignores monsters, monster corpses, and optionally living players while keeping portals, shrines, doors, chests, waypoints, ground items, NPCs, and player corpses interactable. |
+
+## Installing
+
+Copy the desired `<plugin>.dll` into:
+
+```text
+<Diablo II Resurrected>/d2rloader/plugins/
+```
+
+Launch D2R through D2RLoader. All plugins are marked client-side and generate their own log file in `d2rloader/logs/`.
+
+## Building
+
+Each plugin includes a standalone `build.sh` script for cross-compiling with `llvm-mingw` (`x86_64-w64-mingw32-clang++` and `x86_64-w64-mingw32-windres`) and the [D2RLoader PluginSDK](https://github.com/D2RLoader/PluginSDK).
+
+Create a `build.local.env` inside the plugin folder you want to build:
+
+```bash
+MINGW="/path/to/llvm-mingw/bin"
+SDK="/path/to/PluginSDK"
+D2R_PLUGINS="/path/to/Diablo II Resurrected/d2rloader/plugins" # optional: auto-install
+```
+
+Then run:
+
+```bash
+./<plugin-folder>/build.sh
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

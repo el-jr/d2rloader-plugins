@@ -1,0 +1,20 @@
+# Build outputs & local config
+build/
+build.local.env
+*.dll
+*.res
+*.o
+*.obj
+*.pdb
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
