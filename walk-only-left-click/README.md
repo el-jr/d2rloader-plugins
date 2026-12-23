@@ -11,6 +11,7 @@ A native [D2RLoader](https://d2rloader.net/) plugin for **Diablo II: Resurrected
 
 ## Downloads
 
+- **Latest release:** [Walk Only Left Click v1.1.1](https://github.com/el-jr/d2rloader-plugins/releases/tag/walk-only-left-click-v1.1.1)
 - **All releases (new & previous):** [Filter Releases by `walk-only-left-click`](https://github.com/el-jr/d2rloader-plugins/releases?q=walk-only-left-click)
 
 Expand **Assets** on any release and download the `.zip` file.
