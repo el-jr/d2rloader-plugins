@@ -69,10 +69,10 @@ jobs:
       - name: Upload to D2RLoader Plugin Hub
         if: ${{ env.SKIP != 'true' }}
         env:
-          D2RLOADER_TOKEN: ${{ secrets.D2RLOADER_TOKEN }}
+          D2RLOADER_TOKEN: ${{ secrets.D2RLOADER_TOKEN || secrets.HUB }}
         run: |
           if [[ -z "$D2RLOADER_TOKEN" ]]; then
-            echo "Error: D2RLOADER_TOKEN secret is not set on this repository." >&2
+            echo "Error: Neither D2RLOADER_TOKEN nor HUB secret is set on this repository." >&2
             exit 1
           fi
           DETAILS=$(jq -cn --arg version "$VERSION" --rawfile changelog release-assets/changelog.txt '{version: $version, changelog: $changelog}')

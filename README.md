@@ -7,7 +7,7 @@ Built and verified against **D2RLoader `v1.4.2-beta`** / **PluginSDK `v0.6.0`** 
 | Plugin | Version | Folder | Description |
 | --- | --- | --- | --- |
 | **Map Seed Manager** (`map-seed-manager`) | `3.5.1` | [`map-seed-manager/`](map-seed-manager/) | Offline map seed browser, favorites/recent history, difficulty sync, controller support, and `always_generate_new_maps` toggle on the Character Select screen. Automatically disables itself when `d2rloader.keep_maps_per_difficulty` is enabled. |
-| **Show Items HUD Button** (`show-items-button`) | `2.0.2` | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
+| **Show Items HUD Button** (`show-items-button`) | `2.0.3` | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
 | **Walk Only Left Click** (`walk-only-left-click`) | `1.1.1` | [`walk-only-left-click/`](walk-only-left-click/) | Turns Throw (skill ID `2`) on left click into Walk/Interact Only: ignores monsters, monster corpses, and optionally living players while keeping portals, shrines, doors, chests, waypoints, ground items, NPCs, and player corpses interactable. |
 
 ## Installing
