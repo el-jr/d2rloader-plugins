@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   upload:
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !contains(github.event.release.body, '<!-- skip-hub-upload -->')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Resolve plugin ID and version from tag

@@ -13,7 +13,6 @@ A native [D2RLoader](https://d2rloader.net/) plugin for **Diablo II: Resurrected
 
 - **Latest release:** [Show Items HUD Button v2.0.3](https://github.com/el-jr/d2rloader-plugins/releases/tag/show-items-button-v2.0.3)
 - **All releases (new & previous):** [Filter Releases by `show-items-button`](https://github.com/el-jr/d2rloader-plugins/releases?q=show-items-button)
-- **Older archive (`v2.0.2` and earlier):** [Legacy `d2rl-show-items-button` Releases](https://github.com/el-jr/d2rl-show-items-button/releases)
 
 Expand **Assets** on any release and download the `.zip` file.
 

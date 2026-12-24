@@ -19,7 +19,6 @@ Bookmark great Lower Kurast, Mephisto, or Andariel map layouts with custom title
 
 - **Latest release:** [Map Seed Manager v3.5.1](https://github.com/el-jr/d2rloader-plugins/releases/tag/map-seed-manager-v3.5.1)
 - **All releases (new & previous):** [Filter Releases by `map-seed-manager`](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager)
-- **Older archive (`v3.5.0-beta.1` and earlier):** [Legacy `d2rl-map-seed-manager` Releases](https://github.com/el-jr/d2rl-map-seed-manager/releases)
 
 Expand **Assets** on any release and download the `.zip` file.
 
