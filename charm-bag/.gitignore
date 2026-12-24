@@ -1,0 +1,9 @@
+build/
+build.local.env
+mpq_src/
+__pycache__/
+*.pyc
+*.dll
+*.mpq
+*.res
+*.zip

@@ -22,8 +22,17 @@ jobs:
         env:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
           WALK_ONLY_PLUGIN_ID: ${{ vars.WALK_ONLY_LEFT_CLICK_PLUGIN_ID }}
+          CHARM_BAG_PLUGIN_ID: ${{ vars.CHARM_BAG_PLUGIN_ID }}
         run: |
           case "$TAG" in
+            charm-bag-v*)
+              PLUGIN_ID="$CHARM_BAG_PLUGIN_ID"
+              VERSION="${TAG#charm-bag-v}"
+              if [[ -z "$PLUGIN_ID" ]]; then
+                echo "Error: Set repository variable CHARM_BAG_PLUGIN_ID to the Hub plugin ID for Charm Bag." >&2
+                exit 1
+              fi
+              ;;
             map-seed-manager-v*)
               PLUGIN_ID="d6c81ac1-cc96-4569-9ae2-5a078b0089d4"
               VERSION="${TAG#map-seed-manager-v}"

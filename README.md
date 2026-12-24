@@ -6,6 +6,7 @@ Built and verified against **D2RLoader `v1.4.2-beta`** / **PluginSDK `v0.6.0`** 
 
 | Plugin | Latest | Downloads | Folder | Description |
 | --- | --- | --- | --- | --- |
+| **Charm Bag** (`charm-bag`) | `1.1.0` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/charm-bag-v1.1.0) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=charm-bag) | [`charm-bag/`](charm-bag/) | Dedicated 10×4 charm inventory with native Character-window styling, custom leather charm pouch art, inventory expand arrow, companion `.mpq`, and Ctrl+click charm moving (pure `PluginSDK v0.6.0`). |
 | **Map Seed Manager** (`map-seed-manager`) | `3.5.1` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/map-seed-manager-v3.5.1) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager) | [`map-seed-manager/`](map-seed-manager/) | Offline map seed browser, favorites/recent history, difficulty sync, controller support, and `always_generate_new_maps` toggle on the Character Select screen. Automatically disables itself when `d2rloader.keep_maps_per_difficulty` is enabled. |
 | **Show Items HUD Button** (`show-items-button`) | `2.0.3` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/show-items-button-v2.0.3) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=show-items-button) | [`show-items-button/`](show-items-button/) | Replaces the HUD Party button with an interactive Show Items toggle indicator and hover tooltip. |
 | **Walk Only Left Click** (`walk-only-left-click`) | `1.1.1` | [Latest](https://github.com/el-jr/d2rloader-plugins/releases/tag/walk-only-left-click-v1.1.1) · [All Releases](https://github.com/el-jr/d2rloader-plugins/releases?q=walk-only-left-click) | [`walk-only-left-click/`](walk-only-left-click/) | Turns Throw (skill ID `2`) on left click into Walk/Interact Only: ignores monsters, monster corpses, and optionally living players while keeping portals, shrines, doors, chests, waypoints, ground items, NPCs, and player corpses interactable. |
@@ -19,6 +20,7 @@ Install and update directly from the [D2RLoader Plugin Hub](https://d2rloader.ne
 Because this repository hosts multiple plugins, each plugin's releases (new and previous) are tagged with its folder name (`<plugin>-v<version>`):
 
 1. Open the filtered Releases page for the plugin you want:
+   - **Charm Bag:** [All releases (new & previous)](https://github.com/el-jr/d2rloader-plugins/releases?q=charm-bag)
    - **Map Seed Manager:** [All releases (new & previous)](https://github.com/el-jr/d2rloader-plugins/releases?q=map-seed-manager)
    - **Show Items HUD Button:** [All releases (new & previous)](https://github.com/el-jr/d2rloader-plugins/releases?q=show-items-button)
    - **Walk Only Left Click:** [All releases (new & previous)](https://github.com/el-jr/d2rloader-plugins/releases?q=walk-only-left-click)
@@ -60,6 +62,7 @@ Then run:
 
 Publishing a non-prerelease GitHub Release with one of these tag prefixes automatically uploads its attached `.zip` asset and release notes to the D2RLoader Plugin Hub via [`.github/workflows/d2rloader-hub.yml`](.github/workflows/d2rloader-hub.yml):
 
+- `charm-bag-v<version>` *(requires repository variable `CHARM_BAG_PLUGIN_ID`)*
 - `map-seed-manager-v<version>`
 - `show-items-button-v<version>`
 - `walk-only-left-click-v<version>` *(requires repository variable `WALK_ONLY_LEFT_CLICK_PLUGIN_ID`)*

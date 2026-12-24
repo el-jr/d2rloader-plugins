@@ -1,0 +1,17 @@
+# Charm Bag (Juni)
+# Adds a dedicated 10x4 charm inventory with Ctrl+click support.
+
+[charm-bag]
+# Let charms in the normal inventory grant bonuses too.
+# When false, only charms stored in the Charm Bag grant their bonuses.
+allow_inventory_charms = false
+
+# Tint charms whose bonuses are inactive.
+# Supported values: "red", "green", "blue", "yellow", and "pale_red".
+inactive_charm_tint = "yellow"
+
+# Add a Charm Bag toggle button to the stock Player Inventory panel.
+inject_inventory_button = true
+
+# Ctrl+click charms to move them between Player Inventory and Charm Bag while open.
+ctrl_click_move = true
