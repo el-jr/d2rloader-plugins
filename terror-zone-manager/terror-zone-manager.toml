@@ -1,0 +1,7 @@
+# Terror Zone Manager - configuration
+# Independent Terror Zone clock for Diablo II: Resurrected Single Player.
+# Does NOT modify your operating system clock or .d2s save file timestamps.
+
+# Offset in seconds from native system time (0 = synced to real system time).
+# Automatically updated when you pick a zone/time in-game or click Resync.
+time_offset_seconds = 0

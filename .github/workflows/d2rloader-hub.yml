@@ -23,6 +23,7 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
           WALK_ONLY_PLUGIN_ID: ${{ vars.WALK_ONLY_LEFT_CLICK_PLUGIN_ID }}
           CHARM_BAG_PLUGIN_ID: ${{ vars.CHARM_BAG_PLUGIN_ID }}
+          TERROR_ZONE_MANAGER_PLUGIN_ID: ${{ vars.TERROR_ZONE_MANAGER_PLUGIN_ID }}
         run: |
           case "$TAG" in
             charm-bag-v*)
@@ -40,6 +41,14 @@ jobs:
             show-items-button-v*)
               PLUGIN_ID="9a2c7096-ba7c-4f89-b103-f3ff99500fbb"
               VERSION="${TAG#show-items-button-v}"
+              ;;
+            terror-zone-manager-v*)
+              PLUGIN_ID="$TERROR_ZONE_MANAGER_PLUGIN_ID"
+              VERSION="${TAG#terror-zone-manager-v}"
+              if [[ -z "$PLUGIN_ID" ]]; then
+                echo "Error: Set repository variable TERROR_ZONE_MANAGER_PLUGIN_ID to the Hub plugin ID for Terror Zone Manager." >&2
+                exit 1
+              fi
               ;;
             walk-only-left-click-v*)
               PLUGIN_ID="$WALK_ONLY_PLUGIN_ID"
