@@ -30,7 +30,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
 	.version     = "1.0.0",
-	.author      = "el-jr",
+	.author      = "Juni",
 	.description = "Independent Terror Zone clock and daily calendar for Single Player without changing your system clock.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
 	.reserved    = {},
