@@ -143,13 +143,14 @@ inline bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& out) {
 	return ok && read == out.size();
 }
 
-inline bool ReadD2RLoaderBoolFromToml(const char* key, bool defaultVal = false) {
-	if (key == nullptr || key[0] == '\0') return defaultVal;
+inline bool ReadTomlBoolFromSection(const char* section, const char* key, bool defaultVal = false, bool* foundOut = nullptr) {
+	if (foundOut) *foundOut = false;
+	if (section == nullptr || section[0] == '\0' || key == nullptr || key[0] == '\0') return defaultVal;
 	std::vector<uint8_t> bytes;
 	if (!ReadFileBytes(GetD2RLoaderTomlPath(), bytes)) return defaultVal;
 	std::string text(bytes.begin(), bytes.end());
 	size_t pos = 0;
-	bool inD2RLoaderSection = false;
+	bool inTargetSection = false;
 	const size_t keyLen = std::strlen(key);
 	while (pos < text.size()) {
 		size_t nl = text.find('\n', pos);
@@ -165,10 +166,10 @@ inline bool ReadD2RLoaderBoolFromToml(const char* key, bool defaultVal = false) 
 
 		if (line[s] == '[') {
 			std::string sec = line.substr(s, e - s);
-			inD2RLoaderSection = (sec == "[d2rloader]");
+			inTargetSection = (sec == section);
 			continue;
 		}
-		if (!inD2RLoaderSection) continue;
+		if (!inTargetSection) continue;
 		size_t eq = line.find('=', s);
 		if (eq == std::string::npos || eq >= e) continue;
 
@@ -177,10 +178,15 @@ inline bool ReadD2RLoaderBoolFromToml(const char* key, bool defaultVal = false) 
 		if (ke - s == keyLen && line.compare(s, keyLen, key) == 0) {
 			size_t vs = eq + 1;
 			while (vs < e && (line[vs] == ' ' || line[vs] == '\t')) ++vs;
+			if (foundOut) *foundOut = true;
 			return line.compare(vs, 4, "true") == 0;
 		}
 	}
 	return defaultVal;
+}
+
+inline bool ReadD2RLoaderBoolFromToml(const char* key, bool defaultVal = false) {
+	return ReadTomlBoolFromSection("[d2rloader]", key, defaultVal);
 }
 
 inline bool ReadAlwaysGenerateNewMapsFromToml(bool defaultVal = false) {

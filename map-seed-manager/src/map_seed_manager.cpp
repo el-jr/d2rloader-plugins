@@ -23,7 +23,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.5.1",
+	.version     = "3.5.2",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -627,14 +627,14 @@ int  g_lastShownRerollOn     = -1;
 int  g_lastShownSeedsSaved   = -1;
 bool g_syncToggleFromLoader  = false;
 
-// Frame-driven state machine for toggling D2RLoader's AlwaysGenerateNewMapsToggle
-// when D2RLoaderSettingsPanel hasn't been loaded into memory yet.
-// Stage 0: idle
-// Stage 1: LoadPanel dispatched, waiting up to 6 ticks for widget
-// Stage 2: OpenPanel fallback dispatched, waiting for widget, then close immediately after apply
-int  g_toggleApplyStage   = 0;
-bool g_toggleApplyDesired = false;
-int  g_toggleApplyTicks   = 0;
+// Frame-driven state machine for toggling D2RLoader's AlwaysGenerateNewMapsToggle.
+// IMPORTANT: D2RLoaderSettingsPanel must be visibly open AND populated from d2rloader.toml
+// before ApplyAndClose is ever dispatched, otherwise unopened/uninitialized widgets would
+// overwrite unrelated settings in d2rloader.toml with defaults (false / slider minimums).
+int  g_toggleApplyStage        = 0;
+bool g_toggleApplyDesired      = false;
+int  g_toggleApplyTicks        = 0;
+int  g_toggleApplyVisibleTicks = 0;
 
 ULONGLONG   g_lastUiMsgTick = 0;
 std::string g_lastUiMsgCmd;
@@ -701,11 +701,86 @@ static void RefreshAlwaysGenNewMapsState(const D2RL::PluginContext* /*ctx*/) noe
 	g_keepMapsPerDifficulty = SeedMgr::ReadKeepMapsPerDifficultyFromToml(g_keepMapsPerDifficulty);
 }
 
-static bool TryApplyAlwaysGenNewMapsToSettingsPanel(const D2RL::PluginContext* ctx, bool desired) noexcept {
+static bool IsSettingsPanelVisible(const D2RL::PluginContext* ctx, D2RL::Widgets::WidgetHandle settingsPanel) noexcept {
+	if (!D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetStateFieldEnd)) return false;
+	D2RL::Widgets::State st {};
+	if (g_widgets->getWidgetState(ctx, settingsPanel, &st) != D2RL::Widgets::Result::Success) {
+		return false;
+	}
+	return st.visible;
+}
+
+// Verify that D2RLoaderSettingsPanel's widgets have been synced from d2rloader.toml across tabs
+// before ever calling ApplyAndClose. If any widget disagrees with d2rloader.toml, abort!
+static bool VerifySettingsPanelPopulated(const D2RL::PluginContext* ctx, D2RL::Widgets::WidgetHandle settingsPanel, const char** outMismatchWidget = nullptr) noexcept {
+	if (outMismatchWidget) *outMismatchWidget = nullptr;
+	if (!D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetToggleStateFieldEnd)) return false;
+
+	struct ToggleCheck {
+		const char* widgetName;
+		const char* section;
+		const char* key;
+		bool        required;
+	};
+	static constexpr ToggleCheck kChecks[] = {
+		{ "AlwaysGenerateNewMapsToggle", "[d2rloader]",          "always_generate_new_maps", true  },
+		{ "SkipTitleScreenToggle",       "[d2rloader]",          "skip_title_screen",        false },
+		{ "ShowTcpIpButtonToggle",       "[d2rloader]",          "show_tcpip_button",        false },
+		{ "CheckForUpdatesToggle",       "[d2rloader]",          "check_for_updates",        false },
+		{ "ShowGroundSocketsToggle",     "[d2rcore.items]",      "show_ground_sockets",      false },
+		{ "DisplayItemLevelsToggle",     "[d2rcore.items]",      "display_item_levels",      false },
+		{ "ItemStatRangesToggle",        "[d2rcore.items]",      "item_stat_ranges",         false },
+		{ "MaximumSocketsToggle",        "[d2rcore.items]",      "maximum_sockets",          false },
+		{ "EnableRespecToggle",          "[d2rcore.player]",     "enable_respec",            false },
+		{ "BackupsEnabledToggle",        "[d2rloader.backups]",  "enabled",                  false },
+		{ "BackupSharedStashesToggle",   "[d2rloader.backups]",  "shared_stashes",           false },
+		{ "AllowGlobalExtensionsToggle", "[d2rloader.advanced]", "allow_global_extensions",  false },
+		{ "AllowModExtensionsToggle",    "[d2rloader.advanced]", "allow_mod_extensions",     false },
+	};
+
+	for (const auto& c : kChecks) {
+		bool foundInToml = false;
+		const bool expected = SeedMgr::ReadTomlBoolFromSection(c.section, c.key, false, &foundInToml);
+		if (!foundInToml) continue;
+
+		D2RL::Widgets::WidgetHandle h = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(ctx, settingsPanel, c.widgetName, &h) != D2RL::Widgets::Result::Success ||
+		    h == D2RL::Widgets::InvalidHandle) {
+			if (c.required) {
+				if (outMismatchWidget) *outMismatchWidget = c.widgetName;
+				return false;
+			}
+			continue;
+		}
+		bool liveState = false;
+		if (g_widgets->getToggleState(ctx, h, &liveState) != D2RL::Widgets::Result::Success) {
+			if (c.required) {
+				if (outMismatchWidget) *outMismatchWidget = c.widgetName;
+				return false;
+			}
+			continue;
+		}
+		if (liveState != expected) {
+			if (outMismatchWidget) *outMismatchWidget = c.widgetName;
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool TryApplyAlwaysGenNewMapsToSettingsPanel(const D2RL::PluginContext* ctx, bool desired, const char** outMismatchWidget = nullptr) noexcept {
 	if (!D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetToggleStateFieldEnd)) return false;
 	D2RL::Widgets::WidgetHandle settingsPanel = D2RL::Widgets::InvalidHandle;
 	if (g_widgets->findPanel(ctx, "D2RLoaderSettingsPanel", &settingsPanel) != D2RL::Widgets::Result::Success ||
 	    settingsPanel == D2RL::Widgets::InvalidHandle) {
+		return false;
+	}
+	// NEVER apply to a closed/unopened D2RLoaderSettingsPanel: its widgets may still hold
+	// uninitialized defaults (false / slider minimums) and ApplyAndClose would wipe d2rloader.toml!
+	if (!IsSettingsPanelVisible(ctx, settingsPanel)) {
+		return false;
+	}
+	if (!VerifySettingsPanelPopulated(ctx, settingsPanel, outMismatchWidget)) {
 		return false;
 	}
 	D2RL::Widgets::WidgetHandle toggleH = D2RL::Widgets::InvalidHandle;
@@ -734,11 +809,13 @@ static void RequestSetAlwaysGenNewMaps(const D2RL::PluginContext* ctx, bool desi
 	}
 	g_alwaysGenNewMaps = desired;
 	UpdateSeedBarUi(ctx);
+	// Always open D2RLoaderSettingsPanel first if it is not already visibly open & populated,
+	// so D2RLoader's OnOpen populates all widgets from d2rloader.toml before ApplyAndClose.
 	if (!TryApplyAlwaysGenNewMapsToSettingsPanel(ctx, desired)) {
-		// Panel not yet loaded or ignores messages while closed; briefly open, apply + ApplyAndClose.
-		g_toggleApplyDesired = desired;
-		g_toggleApplyStage   = 2;
-		g_toggleApplyTicks   = 0;
+		g_toggleApplyDesired      = desired;
+		g_toggleApplyStage        = 2;
+		g_toggleApplyTicks        = 0;
+		g_toggleApplyVisibleTicks = 0;
 		DispatchAction(ctx, "PanelManager", "OpenPanel", "D2RLoaderSettingsPanel");
 	}
 }
@@ -1452,23 +1529,36 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 		ClearCachedWidgetHandles();
 	}
 
-	// Complete deferred D2RLoaderSettingsPanel toggle sync if panel wasn't loaded on click
+	// Complete deferred D2RLoaderSettingsPanel toggle sync after panel is visibly open & populated
 	if (g_toggleApplyStage != 0) {
 		++g_toggleApplyTicks;
-		if (TryApplyAlwaysGenNewMapsToSettingsPanel(ctx, g_toggleApplyDesired)) {
+		D2RL::Widgets::WidgetHandle sp = D2RL::Widgets::InvalidHandle;
+		const bool spVisible = (g_widgets->findPanel(ctx, "D2RLoaderSettingsPanel", &sp) == D2RL::Widgets::Result::Success &&
+		                        sp != D2RL::Widgets::InvalidHandle &&
+		                        IsSettingsPanelVisible(ctx, sp));
+		if (spVisible) {
+			++g_toggleApplyVisibleTicks;
+		}
+		const char* mismatchWidget = nullptr;
+		if (g_toggleApplyVisibleTicks >= 2 && TryApplyAlwaysGenNewMapsToSettingsPanel(ctx, g_toggleApplyDesired, &mismatchWidget)) {
 			// ApplyAndClose already closes D2RLoaderSettingsPanel; close explicitly just in case.
 			if (g_toggleApplyStage == 2) {
 				DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
 			}
-			g_toggleApplyStage = 0;
-			g_toggleApplyTicks = 0;
-			g_barNeedsSync = true;
-		} else if (g_toggleApplyStage == 2 && g_toggleApplyTicks >= 12) {
+			g_toggleApplyStage        = 0;
+			g_toggleApplyTicks        = 0;
+			g_toggleApplyVisibleTicks = 0;
+			g_barNeedsSync            = true;
+		} else if (g_toggleApplyStage == 2 && g_toggleApplyTicks >= 20) {
+			D2RL::LogWarnF(ctx, "Map Seed Manager: aborted 'Generate new map layouts' sync to protect d2rloader.toml (panel visible=%s, mismatch=%s).",
+				spVisible ? "true" : "false", mismatchWidget ? mismatchWidget : "none");
+			DispatchAction(ctx, "D2RLoaderSettingsPanelMessage", "DiscardAndClose", nullptr);
 			DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
-			g_toggleApplyStage = 0;
-			g_toggleApplyTicks = 0;
+			g_toggleApplyStage        = 0;
+			g_toggleApplyTicks        = 0;
+			g_toggleApplyVisibleTicks = 0;
 			RefreshAlwaysGenNewMapsState(ctx);
-			g_barNeedsSync = true;
+			g_barNeedsSync            = true;
 		}
 	}
 
