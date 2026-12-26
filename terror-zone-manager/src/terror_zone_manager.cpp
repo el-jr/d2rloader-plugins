@@ -29,17 +29,18 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "1.0.0",
+	.version     = "1.3.2",
 	.author      = "Juni",
 	.description = "Independent Terror Zone clock and daily calendar for Single Player without changing your system clock.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
 	.reserved    = {},
 };
 
-constexpr const char* kBarPanelId    = "terror-zone-manager/TzBar";
-constexpr const char* kModalPanelId  = "terror-zone-manager/TzModal";
-constexpr const char* kEventTarget   = "TzMgr";
-constexpr int         kSlotsPerView  = 24; // 2 columns x 12 rows
+constexpr const char* kBarPanelId      = "terror-zone-manager/TzBar";
+constexpr const char* kModalPanelId    = "terror-zone-manager/TzModal";
+constexpr const char* kHudClockPanelId = "terror-zone-manager/TzHudClock";
+constexpr const char* kEventTarget     = "TzMgr";
+constexpr int         kSlotsPerView    = 24; // 2 columns x 12 rows
 
 // Services
 const D2RL::PluginContext*     g_ctx       = nullptr;
@@ -54,10 +55,12 @@ const D2RL::InputService*      g_input     = nullptr;
 const D2RL::MutationService*   g_mutations = nullptr;
 
 // Registration handles
-D2RL::Resources::RegistrationHandle     g_barLayoutRes   = D2RL::Resources::InvalidHandle;
-D2RL::Resources::RegistrationHandle     g_modalLayoutRes = D2RL::Resources::InvalidHandle;
-D2RL::Panels::RegistrationHandle        g_barPanel       = D2RL::Panels::InvalidHandle;
-D2RL::Panels::RegistrationHandle        g_modalPanel     = D2RL::Panels::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_barLayoutRes      = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_modalLayoutRes    = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_hudClockLayoutRes = D2RL::Resources::InvalidHandle;
+D2RL::Panels::RegistrationHandle        g_barPanel          = D2RL::Panels::InvalidHandle;
+D2RL::Panels::RegistrationHandle        g_modalPanel        = D2RL::Panels::InvalidHandle;
+D2RL::Panels::RegistrationHandle        g_hudClockPanel     = D2RL::Panels::InvalidHandle;
 D2RL::Lifecycle::ListenerHandle         g_gameplayLsnReady = 0;
 D2RL::Lifecycle::ListenerHandle         g_gameplayLsnLeft  = 0;
 D2RL::Lifecycle::ListenerHandle         g_dataTablesLsn    = 0;
@@ -81,9 +84,11 @@ uint64_t              g_lastClickMs   = 0;
 D2RL::Widgets::WidgetHandle g_charSelectPanel = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_barWidget       = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_modalWidget     = D2RL::Widgets::InvalidHandle;
-bool g_barEventsBound      = false;
-bool g_modalEventsBound    = false;
-bool g_modalActuallyOpened = false;
+D2RL::Widgets::WidgetHandle g_hudClockWidget  = D2RL::Widgets::InvalidHandle;
+bool g_barEventsBound       = false;
+bool g_modalEventsBound     = false;
+bool g_modalActuallyOpened  = false;
+std::string g_lastHudClockText;
 int  g_barShownState    = -1; // -1 unknown, 0 synced, 1 desynced
 int  g_modalMode        = 0;  // 0 = Daily Calendar, 1 = Find Zone
 int  g_dayOffset        = 0;  // days from today (local time)
@@ -214,6 +219,35 @@ std::string ZoneNameForTimestamp(int64_t unixSec) {
 // ---------------------------------------------------------------------------
 // Layout JSON Generators
 // ---------------------------------------------------------------------------
+std::string BuildHudClockLayoutJson() {
+	return R"json({
+  "type": "Panel",
+  "name": "terror-zone-manager/TzHudClock",
+  "fields": {
+    "priority": 100,
+    "anchor": { "x": 1.0, "y": 0.0 },
+    "rect": { "x": -550, "y": 32, "width": 500, "height": 40 }
+  },
+  "children": [
+    {
+      "type": "TextBoxWidget",
+      "name": "TzClockText",
+      "fields": {
+        "rect": { "x": 0, "y": 0, "width": 500, "height": 40 },
+        "text": "",
+        "style": {
+          "fontFace": "Exocet",
+          "pointSize": 25,
+          "alignment": { "h": "right", "v": "center" },
+          "dropShadow": "$DefaultDropShadow",
+          "fontColor": "$FontColorGoldYellow"
+        }
+      }
+    }
+  ]
+})json";
+}
+
 std::string BuildBarLayoutJson() {
 	return R"json({
   "type": "Panel",
@@ -693,16 +727,73 @@ void SetTooltip(const D2RL::PluginContext* ctx, D2RL::Widgets::WidgetHandle pare
 }
 
 void ClearCachedHandles() noexcept {
-	g_charSelectPanel  = D2RL::Widgets::InvalidHandle;
-	g_barWidget        = D2RL::Widgets::InvalidHandle;
-	g_modalWidget      = D2RL::Widgets::InvalidHandle;
+	g_charSelectPanel     = D2RL::Widgets::InvalidHandle;
+	g_barWidget           = D2RL::Widgets::InvalidHandle;
+	g_modalWidget         = D2RL::Widgets::InvalidHandle;
+	g_hudClockWidget      = D2RL::Widgets::InvalidHandle;
 	g_barEventsBound      = false;
 	g_modalEventsBound    = false;
 	g_modalActuallyOpened = false;
-	g_barShownState    = -1;
-	g_lastModeRendered = -1;
-	g_lastToggleState  = -1;
+	g_lastHudClockText.clear();
+	g_barShownState       = -1;
+	g_lastModeRendered    = -1;
+	g_lastToggleState     = -1;
 	for (int i = 0; i < kSlotsPerView; ++i) g_slotActiveState[i] = -1;
+}
+
+// ---------------------------------------------------------------------------
+// In-Game Top-Right TZ Clock Panel (UI Thread Only)
+// Displays "TZ: hh:mm AM/PM" above the native top-right clock when desynced.
+// ---------------------------------------------------------------------------
+std::string FormatTzHudClock(int64_t unixSec) {
+	std::tm t{};
+	if (!ToLocalTm(unixSec, &t)) return "";
+	int h12 = t.tm_hour % 12;
+	if (h12 == 0) h12 = 12;
+	const char* ampm = (t.tm_hour >= 12) ? "PM" : "AM";
+	char buf[48];
+	std::snprintf(buf, sizeof(buf), "TZ: %02d:%02d %s", h12, t.tm_min, ampm);
+	return buf;
+}
+
+void SyncHudClockOnUiThread(const D2RL::PluginContext* ctx, bool inGame) noexcept {
+	if (!ctx || !g_panels || !g_widgets || g_hudClockPanel == D2RL::Panels::InvalidHandle) return;
+
+	const int64_t offset = TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
+	const bool wantClock = inGame &&
+	                       TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
+	                       offset != 0;
+
+	D2RL::Panels::PanelInfo info{};
+	info.structSize = D2RL::Panels::PanelInfoSize;
+	const bool haveInfo  = g_panels->getPanelInfo(ctx, g_hudClockPanel, &info) == D2RL::Panels::Result::Success;
+	const bool clockOpen = haveInfo && info.presentationState == D2RL::Panels::PresentationState::Open;
+
+	if (wantClock) {
+		if (!clockOpen) {
+			if (haveInfo && info.presentationState == D2RL::Panels::PresentationState::Unknown) {
+				g_panels->closePanel(ctx, g_hudClockPanel);
+			}
+			g_hudClockWidget = D2RL::Widgets::InvalidHandle;
+			g_lastHudClockText.clear();
+			g_panels->openPanel(ctx, g_hudClockPanel);
+		} else {
+			if (g_hudClockWidget == D2RL::Widgets::InvalidHandle) {
+				g_widgets->findPanel(ctx, kHudClockPanelId, &g_hudClockWidget);
+			}
+			if (g_hudClockWidget != D2RL::Widgets::InvalidHandle) {
+				const std::string text = FormatTzHudClock(TzEngine::RealUnixTime() + offset);
+				if (!text.empty() && text != g_lastHudClockText) {
+					SetText(ctx, g_hudClockWidget, "TzClockText", text);
+					g_lastHudClockText = text;
+				}
+			}
+		}
+	} else if (clockOpen || (haveInfo && info.presentationState != D2RL::Panels::PresentationState::Closed)) {
+		g_panels->closePanel(ctx, g_hudClockPanel);
+		g_hudClockWidget = D2RL::Widgets::InvalidHandle;
+		g_lastHudClockText.clear();
+	}
 }
 
 bool g_loggedBarOpen = false;
@@ -884,6 +975,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 	}
 
 	const bool inGame = g_inGame.load(std::memory_order_acquire);
+	SyncHudClockOnUiThread(ctx, inGame);
 
 	// Only show the TZ bar when CharacterSelectPanel is actually visible (matches map-seed-manager)
 	bool charSelectVisible = false;
@@ -1185,8 +1277,10 @@ D2RL::SharedEvents::UiMessageAction __cdecl OnUiMessage(const D2RL::PluginContex
 	if (std::strcmp(ev->target, "FrontEndNavigation") == 0) {
 		if (std::strcmp(ev->command, "ToGame") == 0) {
 			g_modalWantOpen.store(false, std::memory_order_release);
+			TzEngine::ResetActiveGameState();
 		} else if (std::strcmp(ev->command, "ToFrontEnd") == 0) {
 			g_inGame.store(false, std::memory_order_release);
+			TzEngine::ResetActiveGameState();
 			g_resetHandles.store(true, std::memory_order_release);
 			RequestUiSync();
 		}
@@ -1209,12 +1303,14 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*,
 	switch (ev->kind) {
 		case D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady:
 			g_inGame.store(true, std::memory_order_release);
+			TzEngine::g_eng.inGame.store(true, std::memory_order_release);
 			g_modalWantOpen.store(false, std::memory_order_release);
 			g_resetHandles.store(true, std::memory_order_release);
 			RequestUiSync();
 			break;
 		case D2RL::Lifecycle::GameplayEventKind::GameLeft:
 			g_inGame.store(false, std::memory_order_release);
+			TzEngine::ResetActiveGameState();
 			g_resetHandles.store(true, std::memory_order_release);
 			RequestUiSync();
 			break;
@@ -1240,8 +1336,11 @@ void __cdecl OnFrame(const D2RL::PluginContext*, const D2RL::Overlay::Frame*, vo
 	if (secTicked) g_lastClockSec = nowSec;
 
 	const bool modalOpen = g_modalWantOpen.load(std::memory_order_acquire);
+	const bool inGameDesynced = g_inGame.load(std::memory_order_acquire) &&
+	                            TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
+	                            TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire) != 0;
 	const uint64_t step = modalOpen ? 10 : 15;
-	if ((modalOpen && secTicked) || f >= g_lastSyncFrame + step) {
+	if (((modalOpen || inGameDesynced) && secTicked) || f >= g_lastSyncFrame + step) {
 		g_lastSyncFrame = f;
 		RequestUiSync();
 	}
@@ -1297,8 +1396,9 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	TzEngine::EnsureFallbackZones();
 
 	// 1. Register layout resources BEFORE registering panels
-	const std::string barJson   = BuildBarLayoutJson();
-	const std::string modalJson = BuildModalLayoutJson();
+	const std::string barJson      = BuildBarLayoutJson();
+	const std::string modalJson    = BuildModalLayoutJson();
+	const std::string hudClockJson = BuildHudClockLayoutJson();
 
 	D2RL::Resources::ResourceRegistration barRes{};
 	barRes.structSize = D2RL::Resources::ResourceRegistrationSize;
@@ -1314,6 +1414,13 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	modalRes.byteCount  = static_cast<uint32_t>(modalJson.size());
 	g_resources->registerResource(context, &modalRes, &g_modalLayoutRes);
 
+	D2RL::Resources::ResourceRegistration hudClockRes{};
+	hudClockRes.structSize = D2RL::Resources::ResourceRegistrationSize;
+	hudClockRes.path       = "data/global/ui/layouts/terror-zone-manager/TzHudClockhd.json";
+	hudClockRes.bytes      = hudClockJson.data();
+	hudClockRes.byteCount  = static_cast<uint32_t>(hudClockJson.size());
+	g_resources->registerResource(context, &hudClockRes, &g_hudClockLayoutRes);
+
 	// 2. Register custom panels
 	D2RL::Panels::PanelRegistration barReg{};
 	barReg.structSize = D2RL::Panels::PanelRegistrationSize;
@@ -1326,6 +1433,12 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	modalReg.localId    = "TzModal";
 	modalReg.flags      = D2RL::Panels::PanelFlags::CloseOnEscape;
 	g_panels->registerPanel(context, &modalReg, &g_modalPanel);
+
+	D2RL::Panels::PanelRegistration hudClockReg{};
+	hudClockReg.structSize = D2RL::Panels::PanelRegistrationSize;
+	hudClockReg.localId    = "TzHudClock";
+	hudClockReg.flags      = D2RL::Panels::PanelFlags::None;
+	g_panels->registerPanel(context, &hudClockReg, &g_hudClockPanel);
 
 	// 3. Register listeners
 	D2RL::SharedEvents::UiMessageListener uiLsn{};
@@ -1368,7 +1481,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		g_input->registerKeyListener(context, &keyReg, &g_keyLsn);
 	}
 
-	D2RL::LogInfo(context, "Terror Zone Manager v1.0.0 loaded.");
+	D2RL::LogInfo(context, "Terror Zone Manager v1.3.2 loaded.");
 	return true;
 }
 
@@ -1385,12 +1498,14 @@ D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context
 		if (g_dataTablesLsn)    g_lifecycle->unregisterListener(context, g_dataTablesLsn);
 	}
 	if (g_panels) {
-		if (g_modalPanel != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_modalPanel);
-		if (g_barPanel   != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_barPanel);
+		if (g_hudClockPanel != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_hudClockPanel);
+		if (g_modalPanel    != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_modalPanel);
+		if (g_barPanel      != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_barPanel);
 	}
 	if (g_resources) {
-		if (g_modalLayoutRes != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_modalLayoutRes);
-		if (g_barLayoutRes   != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_barLayoutRes);
+		if (g_hudClockLayoutRes != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_hudClockLayoutRes);
+		if (g_modalLayoutRes    != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_modalLayoutRes);
+		if (g_barLayoutRes      != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_barLayoutRes);
 	}
 	g_ctx = nullptr;
 }

@@ -263,13 +263,20 @@ struct EngineState {
 
 	uintptr_t                      gameBase = 0;
 	ConfigGetFn                    configGet = nullptr;
+	uint64_t                       configGetRva = 0;
+	ConfigGetFn                    origConfigGet = nullptr;
+	D2RL::Mutations::TransactionHandle configGetTx = D2RL::Mutations::InvalidTransactionHandle;
 	uint64_t                       gdzRva = 0;
 	GameDesecrateFn                origGdz = nullptr;
 	D2RL::Mutations::TransactionHandle wrapTx = D2RL::Mutations::InvalidTransactionHandle;
 
 	std::atomic<int64_t>           timeOffsetSeconds{0};
 	std::atomic<bool>              isSinglePlayer{true};
+	std::atomic<bool>              inGame{false};
 	std::atomic<bool>              hookInstalled{false};
+	std::atomic<bool>              configGetHookInstalled{false};
+	std::atomic<void*>             lastAppliedGame{nullptr};
+	std::atomic<void*>             lastAppliedZone{nullptr};
 
 	int                            slotDurationMinutes = 30;
 	uint64_t                       jsonSeed = 0;
@@ -313,9 +320,32 @@ inline int ComputeZoneIndexForSlot(int64_t slotUnixTime) noexcept {
 	return static_cast<int>(x % static_cast<uint64_t>(n));
 }
 
+inline void ResetActiveGameState() noexcept {
+	g_eng.inGame.store(false, std::memory_order_release);
+	g_eng.lastAppliedGame.store(nullptr, std::memory_order_release);
+	g_eng.lastAppliedZone.store(nullptr, std::memory_order_release);
+}
+
+inline void* CallOrigConfigGet(int64_t unixTime, uint8_t* changed) noexcept {
+	ConfigGetFn fn = g_eng.origConfigGet ? g_eng.origConfigGet : g_eng.configGet;
+	return fn ? fn(unixTime, changed) : nullptr;
+}
+
+// Wrapped ConfigGet(now, changed)
+// Shifts valid Unix timestamps by timeOffsetSeconds in Single Player so D2R's TZ config
+// lookup sees the virtual clock without touching the OS clock or .d2s saves.
+inline void* __fastcall WrappedConfigGet(int64_t now, uint8_t* changed) noexcept {
+	int64_t effectiveNow = now;
+	const int64_t offset = g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
+	const bool isSp      = g_eng.isSinglePlayer.load(std::memory_order_acquire);
+	if (isSp && offset != 0 && now > 1600000000LL) {
+		effectiveNow = now + offset;
+	}
+	return g_eng.origConfigGet ? g_eng.origConfigGet(effectiveNow, changed) : nullptr;
+}
+
 inline void* LookupZonePointerForTime(int64_t unixTime) noexcept {
-	if (!g_eng.configGet) return nullptr;
-	void* cfg = g_eng.configGet(unixTime, nullptr);
+	void* cfg = CallOrigConfigGet(unixTime, nullptr);
 	if (!cfg || !IsReadable(cfg, kConfigReadSize)) return nullptr;
 
 	uint8_t* zonesPtr = nullptr;
@@ -345,6 +375,29 @@ inline void __fastcall WrappedGameDesecrateZone(void* game, void* zone, uint8_t 
 		void* customZone = LookupZonePointerForTime(vNow);
 		if (customZone != nullptr) {
 			effectiveZone = customZone;
+
+			// Suppress redundant mid-game re-applications (e.g. when D2R's real-clock :00/:30
+			// timer fires while the virtual clock is still inside the same 30-minute TZ slot).
+			// Only suppress when already in-game so new games (including Quick New Game) always apply.
+			const bool alreadyInGame = g_eng.inGame.load(std::memory_order_acquire);
+			if (alreadyInGame &&
+			    game == g_eng.lastAppliedGame.load(std::memory_order_acquire) &&
+			    customZone == g_eng.lastAppliedZone.load(std::memory_order_acquire)) {
+				if (g_eng.ctx) {
+					char zname[kZoneNameSize + 1] = {};
+					std::memcpy(zname, static_cast<const uint8_t*>(customZone) + kZoneNameOff, kZoneNameSize);
+					char msg[256];
+					std::snprintf(msg, sizeof(msg),
+						"TZ Manager: suppressed duplicate mid-game TZ '%s' (offset %+lld s, type=%u)",
+						zname, static_cast<long long>(offset), static_cast<unsigned>(type));
+					D2RL::LogInfo(g_eng.ctx, msg);
+				}
+				return;
+			}
+
+			g_eng.lastAppliedGame.store(game, std::memory_order_release);
+			g_eng.lastAppliedZone.store(customZone, std::memory_order_release);
+
 			if (g_eng.ctx) {
 				char zname[kZoneNameSize + 1] = {};
 				std::memcpy(zname, static_cast<const uint8_t*>(customZone) + kZoneNameOff, kZoneNameSize);
@@ -370,8 +423,7 @@ inline void __fastcall WrappedGameDesecrateZone(void* game, void* zone, uint8_t 
 
 // Refresh zone list from live game ConfigGet (preferred) or JSON fallback
 inline void RefreshZonesFromLiveConfig() {
-	if (!g_eng.configGet) return;
-	void* cfg = g_eng.configGet(RealUnixTime(), nullptr);
+	void* cfg = CallOrigConfigGet(RealUnixTime(), nullptr);
 	if (!cfg || !IsReadable(cfg, kConfigReadSize)) return;
 
 	uint8_t* zonesPtr = nullptr;
@@ -481,40 +533,69 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 	}
 
 	const uint8_t* hits[2] = {};
+	const uint8_t* getUnixTimeAddr = nullptr;
 	if (FindPattern(textFrom, textSize, kPatConfigNow, hits) == 1) {
+		getUnixTimeAddr = TargetOfRel32(hits[0] + kConfigNowTimeOff);
+		if (getUnixTimeAddr >= textFrom && getUnixTimeAddr < textFrom + textSize) {
+			char tmsg[192];
+			std::snprintf(tmsg, sizeof(tmsg), "TZ Manager: found GetUnixTime at +0x%llX (via ConfigNow +0x%llX)",
+				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(getUnixTimeAddr) - g_eng.gameBase),
+				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(hits[0]) - g_eng.gameBase));
+			D2RL::LogInfo(ctx, tmsg);
+		} else {
+			getUnixTimeAddr = nullptr;
+		}
+
 		const uint8_t* cfgGet = TargetOfRel32(hits[0] + kConfigNowGetOff);
 		Pattern pCfg = ParsePattern(kPatConfigGet);
 		if (cfgGet >= textFrom && cfgGet + pCfg.size <= textFrom + textSize && MatchesPattern(cfgGet, pCfg)) {
-			g_eng.configGet = reinterpret_cast<ConfigGetFn>(const_cast<uint8_t*>(cfgGet));
+			g_eng.configGet    = reinterpret_cast<ConfigGetFn>(const_cast<uint8_t*>(cfgGet));
+			g_eng.configGetRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(cfgGet) - g_eng.gameBase);
 			char msg[192];
 			std::snprintf(msg, sizeof(msg), "TZ Manager: found ConfigGet at +0x%llX",
-				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(cfgGet) - g_eng.gameBase));
+				static_cast<unsigned long long>(g_eng.configGetRva));
 			D2RL::LogInfo(ctx, msg);
-
-			// Diagnostic: log all callers of ConfigGet so we can identify exact GetTimedZone RVA
-			int callerCount = 0;
-			for (const uint8_t* at = textFrom; at + 5 <= textFrom + textSize; ++at) {
-				at = static_cast<const uint8_t*>(std::memchr(at, 0xE8, static_cast<size_t>(textFrom + textSize - 5 - at) + 1));
-				if (!at) break;
-				if (TargetOfRel32(at) == cfgGet) {
-					++callerCount;
-					if (callerCount <= 12) {
-						char cmsg[160];
-						std::snprintf(cmsg, sizeof(cmsg), "TZ Manager: ConfigGet caller #%d at +0x%llX",
-							callerCount, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(at) - g_eng.gameBase));
-						D2RL::LogInfo(ctx, cmsg);
-					}
-				}
-			}
 		}
 	}
 
 	if (FindPattern(textFrom, textSize, kPatGameDesecrateZone, hits) == 1) {
-		g_eng.gdzRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hits[0]) - g_eng.gameBase);
+		const uint8_t* gdzAddr = hits[0];
+		g_eng.gdzRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gdzAddr) - g_eng.gameBase);
 		char msg[160];
 		std::snprintf(msg, sizeof(msg), "TZ Manager: found GameDesecrateZone at +0x%llX",
 			static_cast<unsigned long long>(g_eng.gdzRva));
 		D2RL::LogInfo(ctx, msg);
+
+		// Diagnostic: log callers of GameDesecrateZone and nearby GetUnixTime calls
+		int gdzCallers = 0;
+		for (const uint8_t* at = textFrom; at + 5 <= textFrom + textSize; ++at) {
+			at = static_cast<const uint8_t*>(std::memchr(at, 0xE8, static_cast<size_t>(textFrom + textSize - 5 - at) + 1));
+			if (!at) break;
+			if (TargetOfRel32(at) == gdzAddr) {
+				++gdzCallers;
+				if (gdzCallers <= 8) {
+					char cmsg[256];
+					std::snprintf(cmsg, sizeof(cmsg), "TZ Manager: GameDesecrateZone caller #%d at +0x%llX",
+						gdzCallers, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(at) - g_eng.gameBase));
+					D2RL::LogInfo(ctx, cmsg);
+
+					if (getUnixTimeAddr) {
+						const uint8_t* winStart = (at > textFrom + 0x400) ? (at - 0x400) : textFrom;
+						const uint8_t* winEnd   = (at + 0x400 < textFrom + textSize - 5) ? (at + 0x400) : (textFrom + textSize - 5);
+						for (const uint8_t* p = winStart; p <= winEnd; ++p) {
+							if (*p == 0xE8 && TargetOfRel32(p) == getUnixTimeAddr) {
+								char umsg[256];
+								std::snprintf(umsg, sizeof(umsg),
+									"TZ Manager:   nearby GetUnixTime call at +0x%llX (delta %+lld from GDZ caller #%d)",
+									static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p) - g_eng.gameBase),
+									static_cast<long long>(p - at), gdzCallers);
+								D2RL::LogInfo(ctx, umsg);
+							}
+						}
+					}
+				}
+			}
+		}
 	} else {
 		D2RL::LogWarn(ctx, "TZ Manager: GameDesecrateZone pattern not found on this D2R build; running in UI-only mode.");
 		return false;
@@ -570,6 +651,44 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 	g_eng.wrapTx  = tx;
 	g_eng.hookInstalled.store(true, std::memory_order_release);
 	D2RL::LogInfo(ctx, "TZ Manager: successfully wrapped GameDesecrateZone via MutationService.");
+
+	// Also wrap ConfigGet in a separate transaction so D2R's TZ config lookup uses the virtual clock
+	if (g_eng.configGetRva != 0) {
+		D2RL::Mutations::TransactionHandle cfgTx = D2RL::Mutations::InvalidTransactionHandle;
+		if (mutations->beginTransaction(ctx, &cfgTx) == D2RL::Mutations::Result::Success) {
+			D2RL::Mutations::FunctionWrapRequest cfgReq{};
+			cfgReq.structSize       = D2RL::Mutations::FunctionWrapRequestSize;
+			cfgReq.flags            = 0;
+			cfgReq.priority         = 100;
+			cfgReq.functionRva      = g_eng.configGetRva;
+			cfgReq.expectedRevision = 0;
+			cfgReq.wrapper          = reinterpret_cast<void*>(&WrappedConfigGet);
+
+			D2RL::Mutations::OperationHandle cfgOp = D2RL::Mutations::InvalidOperationHandle;
+			if (mutations->stageFunctionWrap(ctx, cfgTx, &cfgReq, &cfgOp) == D2RL::Mutations::Result::Success) {
+				D2RL::Mutations::CommitResult cfgCr{};
+				cfgCr.structSize = D2RL::Mutations::CommitResultSize;
+				if (mutations->commit(ctx, cfgTx, &cfgCr) == D2RL::Mutations::Result::Success) {
+					void* cfgNext = nullptr;
+					if (mutations->getFunctionWrapNext(ctx, cfgTx, cfgOp, &cfgNext) == D2RL::Mutations::Result::Success && cfgNext) {
+						g_eng.origConfigGet = reinterpret_cast<ConfigGetFn>(cfgNext);
+						g_eng.configGetTx   = cfgTx;
+						g_eng.configGetHookInstalled.store(true, std::memory_order_release);
+						D2RL::LogInfo(ctx, "TZ Manager: successfully wrapped ConfigGet via MutationService.");
+					}
+				} else {
+					char emsg[256];
+					std::snprintf(emsg, sizeof(emsg),
+						"TZ Manager: ConfigGet wrap commit failed (reason=%u, owner='%s').",
+						static_cast<unsigned>(cfgCr.failureReason), cfgCr.ownerPluginId);
+					D2RL::LogWarn(ctx, emsg);
+				}
+			} else {
+				mutations->cancelTransaction(ctx, cfgTx);
+			}
+		}
+	}
+
 	return true;
 }
 
