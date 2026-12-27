@@ -494,15 +494,17 @@ def main() -> None:
     modal_bg = make_native_modal_bg(1818, 1030, shadow=15, border=40)
     write_sprite_pair(modal_bg, out_dir / "modal-bg", frame_count=1)
 
-    print("Generating sleek borderless list-row strips (790x44 x4)...")
+    print("Generating sleek borderless list-row strips (790x44 x4) & read-only rows (790x44 x1)...")
     slot_norm = make_sleek_row_strip(active=False, w=790, h=44)
     slot_act = make_sleek_row_strip(active=True, w=790, h=44)
     write_sprite_pair(slot_norm, out_dir / "slot-btn", frame_count=4)
     write_sprite_pair(slot_act, out_dir / "slot-btn-active", frame_count=4)
+    write_sprite_pair(slot_norm.crop((0, 0, 790, 44)), out_dir / "slot-ro", frame_count=1)
+    write_sprite_pair(slot_act.crop((0, 0, 790, 44)), out_dir / "slot-ro-active", frame_count=1)
 
-    print("Generating gothic tab/nav buttons (tab-btn & tab-btn-active, 240x50 x4)...")
-    tab_norm = make_tab_button_strip(active=False, w=240, h=50, seed=2400)
-    tab_act = make_tab_button_strip(active=True, w=240, h=50, seed=2400)
+    print("Generating gothic tab/nav buttons (tab-btn & tab-btn-active, 300x50 x4)...")
+    tab_norm = make_tab_button_strip(active=False, w=300, h=50, seed=2400)
+    tab_act = make_tab_button_strip(active=True, w=300, h=50, seed=2400)
     write_sprite_pair(tab_norm, out_dir / "tab-btn", frame_count=4)
     write_sprite_pair(tab_act, out_dir / "tab-btn-active", frame_count=4)
 
@@ -516,8 +518,10 @@ def main() -> None:
         "modal-bg":        ((1848, 1060), 1),
         "slot-btn":        ((790 * 4, 44), 4),
         "slot-btn-active": ((790 * 4, 44), 4),
-        "tab-btn":         ((240 * 4, 50), 4),
-        "tab-btn-active":  ((240 * 4, 50), 4),
+        "slot-ro":         ((790, 44), 1),
+        "slot-ro-active":  ((790, 44), 1),
+        "tab-btn":         ((300 * 4, 50), 4),
+        "tab-btn-active":  ((300 * 4, 50), 4),
     }
 
     out_mpq = BUILD / "d2rl-terror-zone-manager.mpq"

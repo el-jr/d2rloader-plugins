@@ -6,12 +6,14 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,13 +25,18 @@ namespace TzEngine {
 struct ZoneEntry {
 	int         index = 0;
 	std::string id;          // e.g. "Act4-ChaosSanctuary"
-	std::string displayName; // e.g. "Chaos Sanctuary"
+	std::string displayName; // e.g. "A4: Chaos Sanctuary"
 	int         act = 0;     // 1..5
 };
 
 inline std::string PrettifyZoneId(const char* rawId, int* outAct = nullptr) {
 	if (!rawId || !*rawId) return "Unknown Zone";
 	std::string s(rawId);
+
+	// Normalize "ActN_" or "ActN " to "ActN-" for lookup consistency
+	if (s.size() > 5 && s.rfind("Act", 0) == 0 && s[3] >= '1' && s[3] <= '5' && (s[4] == '_' || s[4] == ' ')) {
+		s[4] = '-';
+	}
 
 	int act = 0;
 	if (s.rfind("Act1-", 0) == 0) act = 1;
@@ -123,6 +130,87 @@ inline std::string PrettifyZoneId(const char* rawId, int* outAct = nullptr) {
 		}
 	}
 	return out;
+}
+
+// Canonical in-game progression order (Act 1 Den -> Act 5 Worldstone Keep)
+inline int ZoneProgressionRank(const ZoneEntry& z) {
+	std::string s = z.id;
+	if (s.size() > 5 && s.rfind("Act", 0) == 0 && s[3] >= '1' && s[3] <= '5' && (s[4] == '_' || s[4] == ' ')) {
+		s[4] = '-';
+	}
+	struct RankEntry { const char* key; int rank; };
+	static constexpr RankEntry kRanks[] = {
+		// Act 1
+		{ "Act1-BloodMoor",         101 },
+		{ "Act1-ColdPlains",        102 },
+		{ "Act1-BurialGrounds",     103 },
+		{ "Act1-StonyField",        104 },
+		{ "Act1-Tristram",          105 },
+		{ "Act1-DarkWood",          106 },
+		{ "Act1-BlackMarsh",        107 },
+		{ "Act1-Tower",             108 },
+		{ "Act1-ForgottenTower",    109 },
+		{ "Act1-Pit",               110 },
+		{ "Act1-Monastery",         111 },
+		{ "Act1-Barracks",          112 },
+		{ "Act1-Jail",              113 },
+		{ "Act1-Cathedral",         114 },
+		{ "Act1-Catacombs",         115 },
+		{ "Act1-MooMooFarm",        116 },
+		// Act 2
+		{ "Act2-Sewers",            201 },
+		{ "Act2-RockyWaste",        202 },
+		{ "Act2-DryHills",          203 },
+		{ "Act2-FarOasis",          204 },
+		{ "Act2-LostCity",          205 },
+		{ "Act2-AncientTunnels",    206 },
+		{ "Act2-Palace",            207 },
+		{ "Act2-ArcaneSanctuary",   208 },
+		{ "Act2-TalRashas",         209 },
+		{ "Act2-TalRashasTombs",    210 },
+		{ "Act2-Tombs",             211 },
+		// Act 3
+		{ "Act3-SpiderForest",      301 },
+		{ "Act3-GreatMarsh",        302 },
+		{ "Act3-FlayerJungle",      303 },
+		{ "Act3-Kurast",            304 },
+		{ "Act3-KurastBazaar",      305 },
+		{ "Act3-Travincal",         306 },
+		{ "Act3-Durance",           307 },
+		{ "Act3-DuranceOfHate",     308 },
+		// Act 4
+		{ "Act4-OuterSteppes",      401 },
+		{ "Act4-CityOfTheDamned",   402 },
+		{ "Act4-RiverOfFlame",      403 },
+		{ "Act4-ChaosSanctuary",    404 },
+		// Act 5
+		{ "Act5-BloodyFoothills",   501 },
+		{ "Act5-FrigidHighlands",   502 },
+		{ "Act5-ArreatPlateau",     503 },
+		{ "Act5-CrystallinePassage",504 },
+		{ "Act5-GlacialTrail",      505 },
+		{ "Act5-Halls",             506 },
+		{ "Act5-NihlathaksTemple",  507 },
+		{ "Act5-TempleHalls",       508 },
+		{ "Act5-FrozenTundra",      509 },
+		{ "Act5-AncientsWay",       510 },
+		{ "Act5-WorldstoneKeep",    511 },
+		{ "Act5-Throne",            512 },
+	};
+	for (const auto& r : kRanks) {
+		if (s == r.key) return r.rank;
+	}
+	return (z.act > 0 ? z.act * 100 : 900) + 99;
+}
+
+// Strip leading "A1: " .. "A5: " prefix for compact HUD display
+inline std::string ShortZoneName(const std::string& displayName) {
+	if (displayName.size() > 4 && displayName[0] == 'A' &&
+	    displayName[1] >= '1' && displayName[1] <= '5' &&
+	    displayName[2] == ':' && displayName[3] == ' ') {
+		return displayName.substr(4);
+	}
+	return displayName;
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +317,6 @@ inline bool GetGameTextSection(uintptr_t base, const uint8_t** outFrom, size_t* 
 constexpr const char* kPatConfigNow =
 	"48 89 5C 24 08 57 48 83 EC 20 0F B6 F9 33 C9 48 63 DA E8 ?? ?? ?? ?? 33 D2 48 8B C8 E8 ?? ?? ?? ?? 4C 8B C0 48 "
 	"85 C0 75 20 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 C0 48 8B 5C 24 30 48 83 C4 20 5F C3";
-constexpr size_t kConfigNowTimeOff = 0x12;
 constexpr size_t kConfigNowGetOff  = 0x1C;
 
 constexpr const char* kPatConfigGet =
@@ -250,11 +337,11 @@ constexpr size_t kZoneNameOff        = 0x04;
 constexpr size_t kZoneNameSize       = 0x7C;
 constexpr size_t kConfigReadSize     = 0x278;
 
-using ConfigGetFn       = void*(__fastcall*)(int64_t now, uint8_t* changed);
-using GameDesecrateFn   = void(__fastcall*)(void* game, void* zone, uint8_t type);
+using ConfigGetFn     = void*(__fastcall*)(int64_t now, uint8_t* changed);
+using GameDesecrateFn = void(__fastcall*)(void* game, void* zone, uint8_t type);
 
 // ---------------------------------------------------------------------------
-// Engine State & Independent Virtual Clock
+// Engine State & Custom Zone Rotation
 // ---------------------------------------------------------------------------
 struct EngineState {
 	const D2RL::PluginContext*     ctx = nullptr;
@@ -263,20 +350,18 @@ struct EngineState {
 
 	uintptr_t                      gameBase = 0;
 	ConfigGetFn                    configGet = nullptr;
-	uint64_t                       configGetRva = 0;
-	ConfigGetFn                    origConfigGet = nullptr;
-	D2RL::Mutations::TransactionHandle configGetTx = D2RL::Mutations::InvalidTransactionHandle;
 	uint64_t                       gdzRva = 0;
 	GameDesecrateFn                origGdz = nullptr;
 	D2RL::Mutations::TransactionHandle wrapTx = D2RL::Mutations::InvalidTransactionHandle;
 
-	std::atomic<int64_t>           timeOffsetSeconds{0};
 	std::atomic<bool>              isSinglePlayer{true};
 	std::atomic<bool>              inGame{false};
 	std::atomic<bool>              hookInstalled{false};
-	std::atomic<bool>              configGetHookInstalled{false};
-	std::atomic<void*>             lastAppliedGame{nullptr};
-	std::atomic<void*>             lastAppliedZone{nullptr};
+	std::atomic<bool>              hasCustomZones{false};
+
+	std::mutex                     selectionMutex;
+	std::vector<std::string>       selectedZoneIds;     // Selection order (#1, #2, ...)
+	int64_t                        rotationAnchorSlot = 0;
 
 	int                            slotDurationMinutes = 30;
 	uint64_t                       jsonSeed = 0;
@@ -302,12 +387,11 @@ inline int64_t FloorToSlot(int64_t unixSec) noexcept {
 	return ((unixSec - dur + 1) / dur) * dur;
 }
 
-inline int64_t VirtualUnixTime() noexcept {
-	return RealUnixTime() + g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
+inline bool IsCustomMode() noexcept {
+	return g_eng.hasCustomZones.load(std::memory_order_acquire);
 }
 
-// Deterministic SplitMix64-based schedule index over the live zone pool (fallback until
-// exact internal GetTimedZone RVA is confirmed from the first-run diagnostic log).
+// Deterministic SplitMix64-based schedule index over the live zone pool (for native schedule preview)
 inline int ComputeZoneIndexForSlot(int64_t slotUnixTime) noexcept {
 	const int n = static_cast<int>(g_eng.zones.size());
 	if (n <= 0) return -1;
@@ -322,30 +406,131 @@ inline int ComputeZoneIndexForSlot(int64_t slotUnixTime) noexcept {
 
 inline void ResetActiveGameState() noexcept {
 	g_eng.inGame.store(false, std::memory_order_release);
-	g_eng.lastAppliedGame.store(nullptr, std::memory_order_release);
-	g_eng.lastAppliedZone.store(nullptr, std::memory_order_release);
 }
 
-inline void* CallOrigConfigGet(int64_t unixTime, uint8_t* changed) noexcept {
-	ConfigGetFn fn = g_eng.origConfigGet ? g_eng.origConfigGet : g_eng.configGet;
-	return fn ? fn(unixTime, changed) : nullptr;
+// ---------------------------------------------------------------------------
+// Custom Zone Rotation API (Thread-Safe)
+// ---------------------------------------------------------------------------
+struct CustomRotationSnapshot {
+	bool                     active = false;
+	size_t                   count = 0;
+	size_t                   activePos = 0;   // 0-based index into ids
+	size_t                   nextPos = 0;     // 0-based index into ids
+	std::string              activeId;
+	std::string              nextId;
+	int64_t                  anchorSlot = 0;
+	std::vector<std::string> ids;
+};
+
+inline CustomRotationSnapshot GetCustomRotationSnapshot(int64_t nowUnix) {
+	CustomRotationSnapshot snap{};
+	std::lock_guard<std::mutex> lk(g_eng.selectionMutex);
+	if (g_eng.selectedZoneIds.empty()) return snap;
+
+	snap.active     = true;
+	snap.ids        = g_eng.selectedZoneIds;
+	snap.count      = snap.ids.size();
+	snap.anchorSlot = g_eng.rotationAnchorSlot;
+
+	const int64_t curSlot = FloorToSlot(nowUnix);
+	const int64_t dur     = SlotDurationSeconds();
+	const int64_t anchor  = (snap.anchorSlot > 0) ? snap.anchorSlot : curSlot;
+	const int64_t delta   = (curSlot - anchor) / dur;
+	const int64_t cnt     = static_cast<int64_t>(snap.count);
+	const int64_t pos     = ((delta % cnt) + cnt) % cnt;
+
+	snap.activePos = static_cast<size_t>(pos);
+	snap.nextPos   = static_cast<size_t>((pos + 1) % cnt);
+	snap.activeId  = snap.ids[snap.activePos];
+	snap.nextId    = snap.ids[snap.nextPos];
+	return snap;
 }
 
-// Wrapped ConfigGet(now, changed)
-// Shifts valid Unix timestamps by timeOffsetSeconds in Single Player so D2R's TZ config
-// lookup sees the virtual clock without touching the OS clock or .d2s saves.
-inline void* __fastcall WrappedConfigGet(int64_t now, uint8_t* changed) noexcept {
-	int64_t effectiveNow = now;
-	const int64_t offset = g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-	const bool isSp      = g_eng.isSinglePlayer.load(std::memory_order_acquire);
-	if (isSp && offset != 0 && now > 1600000000LL) {
-		effectiveNow = now + offset;
+inline int GetSelectionOrder(const std::string& zoneId) {
+	std::lock_guard<std::mutex> lk(g_eng.selectionMutex);
+	for (size_t i = 0; i < g_eng.selectedZoneIds.size(); ++i) {
+		if (g_eng.selectedZoneIds[i] == zoneId) {
+			return static_cast<int>(i + 1);
+		}
 	}
-	return g_eng.origConfigGet ? g_eng.origConfigGet(effectiveNow, changed) : nullptr;
+	return 0;
 }
 
-inline void* LookupZonePointerForTime(int64_t unixTime) noexcept {
-	void* cfg = CallOrigConfigGet(unixTime, nullptr);
+// Toggles a zone in/out of the custom rotation list. Returns true if now selected, false if removed.
+inline bool ToggleZoneSelection(const std::string& zoneId, int64_t nowUnix) {
+	if (zoneId.empty()) return false;
+	std::lock_guard<std::mutex> lk(g_eng.selectionMutex);
+	auto it = std::find(g_eng.selectedZoneIds.begin(), g_eng.selectedZoneIds.end(), zoneId);
+	if (it != g_eng.selectedZoneIds.end()) {
+		g_eng.selectedZoneIds.erase(it);
+		if (g_eng.selectedZoneIds.empty()) {
+			g_eng.rotationAnchorSlot = 0;
+			g_eng.hasCustomZones.store(false, std::memory_order_release);
+		}
+		return false;
+	}
+	if (g_eng.selectedZoneIds.empty()) {
+		g_eng.rotationAnchorSlot = FloorToSlot(nowUnix);
+	}
+	g_eng.selectedZoneIds.push_back(zoneId);
+	g_eng.hasCustomZones.store(true, std::memory_order_release);
+	return true;
+}
+
+inline void ClearCustomZones() {
+	std::lock_guard<std::mutex> lk(g_eng.selectionMutex);
+	g_eng.selectedZoneIds.clear();
+	g_eng.rotationAnchorSlot = 0;
+	g_eng.hasCustomZones.store(false, std::memory_order_release);
+}
+
+inline void SetCustomZonesFromConfig(std::vector<std::string> ids, int64_t anchorSlot) {
+	std::vector<std::string> clean;
+	clean.reserve(ids.size());
+	for (auto& id : ids) {
+		if (id.empty()) continue;
+		if (std::find(clean.begin(), clean.end(), id) == clean.end()) {
+			clean.push_back(std::move(id));
+		}
+	}
+	std::lock_guard<std::mutex> lk(g_eng.selectionMutex);
+	g_eng.selectedZoneIds = std::move(clean);
+	if (g_eng.selectedZoneIds.empty()) {
+		g_eng.rotationAnchorSlot = 0;
+		g_eng.hasCustomZones.store(false, std::memory_order_release);
+	} else {
+		g_eng.rotationAnchorSlot = (anchorSlot > 0) ? FloorToSlot(anchorSlot) : FloorToSlot(RealUnixTime());
+		g_eng.hasCustomZones.store(true, std::memory_order_release);
+	}
+}
+
+inline std::string DisplayNameForZoneId(const std::string& zoneId) {
+	for (const auto& z : g_eng.zones) {
+		if (z.id == zoneId) return z.displayName;
+	}
+	return PrettifyZoneId(zoneId.c_str());
+}
+
+inline std::vector<int> GetZonesInProgressionOrder() {
+	std::vector<int> order(g_eng.zones.size());
+	for (size_t i = 0; i < g_eng.zones.size(); ++i) {
+		order[i] = static_cast<int>(i);
+	}
+	std::stable_sort(order.begin(), order.end(), [](int a, int b) {
+		const int ra = ZoneProgressionRank(g_eng.zones[static_cast<size_t>(a)]);
+		const int rb = ZoneProgressionRank(g_eng.zones[static_cast<size_t>(b)]);
+		if (ra != rb) return ra < rb;
+		return g_eng.zones[static_cast<size_t>(a)].displayName < g_eng.zones[static_cast<size_t>(b)].displayName;
+	});
+	return order;
+}
+
+// ---------------------------------------------------------------------------
+// Live Game Zone Lookup & GameDesecrateZone Wrapper
+// ---------------------------------------------------------------------------
+inline void* LookupZonePointerById(const std::string& zoneId, int64_t unixTime) noexcept {
+	if (!g_eng.configGet || zoneId.empty()) return nullptr;
+	void* cfg = g_eng.configGet(unixTime, nullptr);
 	if (!cfg || !IsReadable(cfg, kConfigReadSize)) return nullptr;
 
 	uint8_t* zonesPtr = nullptr;
@@ -354,65 +539,49 @@ inline void* LookupZonePointerForTime(int64_t unixTime) noexcept {
 	std::memcpy(&zoneCount, static_cast<const uint8_t*>(cfg) + kConfigZoneCountOff, sizeof(zoneCount));
 	if (!zonesPtr || zoneCount == 0 || zoneCount > 256) return nullptr;
 
-	int idx = ComputeZoneIndexForSlot(FloorToSlot(unixTime));
-	if (idx < 0 || static_cast<uint64_t>(idx) >= zoneCount) return nullptr;
-
-	uint8_t* target = zonesPtr + static_cast<size_t>(idx) * kZoneStructSize;
-	if (!IsReadable(target, kZoneStructSize)) return nullptr;
-	return target;
+	for (uint64_t i = 0; i < zoneCount; ++i) {
+		uint8_t* candidate = zonesPtr + static_cast<size_t>(i) * kZoneStructSize;
+		if (!IsReadable(candidate, kZoneStructSize)) break;
+		char nameBuf[kZoneNameSize + 1] = {};
+		std::memcpy(nameBuf, candidate + kZoneNameOff, kZoneNameSize);
+		nameBuf[kZoneNameSize] = '\0';
+		if (zoneId == nameBuf) {
+			return candidate;
+		}
+	}
+	return nullptr;
 }
 
 // Wrapped GameDesecrateZone(game, zone, type)
 // NOTE: D2R passes `type` as a uint8_t in r8b (`mov r8b, 1`), so upper bits of r8d may be non-zero!
+// Never skip/early-return origGdz: on 30-min rollovers D2R clears the old TZ before calling this.
 inline void __fastcall WrappedGameDesecrateZone(void* game, void* zone, uint8_t type) noexcept {
 	void* effectiveZone = zone;
-	const int64_t offset = g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-	const bool isSp      = g_eng.isSinglePlayer.load(std::memory_order_acquire);
+	const bool isSp       = g_eng.isSinglePlayer.load(std::memory_order_acquire);
+	const bool customMode = IsCustomMode();
 
-	// Only override timed rotation (type == 1) in Single Player when desynced
-	if (type == 1 && offset != 0 && isSp) {
-		const int64_t vNow = RealUnixTime() + offset;
-		void* customZone = LookupZonePointerForTime(vNow);
-		if (customZone != nullptr) {
-			effectiveZone = customZone;
-
-			// Suppress redundant mid-game re-applications (e.g. when D2R's real-clock :00/:30
-			// timer fires while the virtual clock is still inside the same 30-minute TZ slot).
-			// Only suppress when already in-game so new games (including Quick New Game) always apply.
-			const bool alreadyInGame = g_eng.inGame.load(std::memory_order_acquire);
-			if (alreadyInGame &&
-			    game == g_eng.lastAppliedGame.load(std::memory_order_acquire) &&
-			    customZone == g_eng.lastAppliedZone.load(std::memory_order_acquire)) {
+	// Override timed rotation (type == 1) in Single Player when custom zones are selected
+	if (type == 1 && customMode && isSp) {
+		const int64_t now = RealUnixTime();
+		const CustomRotationSnapshot snap = GetCustomRotationSnapshot(now);
+		if (snap.active && !snap.activeId.empty()) {
+			void* customZone = LookupZonePointerById(snap.activeId, now);
+			if (customZone != nullptr) {
+				effectiveZone = customZone;
 				if (g_eng.ctx) {
-					char zname[kZoneNameSize + 1] = {};
-					std::memcpy(zname, static_cast<const uint8_t*>(customZone) + kZoneNameOff, kZoneNameSize);
 					char msg[256];
 					std::snprintf(msg, sizeof(msg),
-						"TZ Manager: suppressed duplicate mid-game TZ '%s' (offset %+lld s, type=%u)",
-						zname, static_cast<long long>(offset), static_cast<unsigned>(type));
+						"TZ Manager: applied custom rotation TZ '%s' (#%zu of %zu, type=%u)",
+						snap.activeId.c_str(), snap.activePos + 1, snap.count, static_cast<unsigned>(type));
 					D2RL::LogInfo(g_eng.ctx, msg);
 				}
-				return;
-			}
-
-			g_eng.lastAppliedGame.store(game, std::memory_order_release);
-			g_eng.lastAppliedZone.store(customZone, std::memory_order_release);
-
-			if (g_eng.ctx) {
-				char zname[kZoneNameSize + 1] = {};
-				std::memcpy(zname, static_cast<const uint8_t*>(customZone) + kZoneNameOff, kZoneNameSize);
-				char msg[256];
-				std::snprintf(msg, sizeof(msg),
-					"TZ Manager: applied virtual-clock TZ '%s' (offset %+lld s, type=%u)",
-					zname, static_cast<long long>(offset), static_cast<unsigned>(type));
-				D2RL::LogInfo(g_eng.ctx, msg);
 			}
 		}
 	} else if (g_eng.ctx) {
 		char msg[192];
 		std::snprintf(msg, sizeof(msg),
-			"TZ Manager: pass-through GameDesecrateZone (type=%u, offset=%+lld s, sp=%d)",
-			static_cast<unsigned>(type), static_cast<long long>(offset), isSp ? 1 : 0);
+			"TZ Manager: pass-through GameDesecrateZone (type=%u, custom=%d, sp=%d)",
+			static_cast<unsigned>(type), customMode ? 1 : 0, isSp ? 1 : 0);
 		D2RL::LogInfo(g_eng.ctx, msg);
 	}
 
@@ -423,7 +592,8 @@ inline void __fastcall WrappedGameDesecrateZone(void* game, void* zone, uint8_t 
 
 // Refresh zone list from live game ConfigGet (preferred) or JSON fallback
 inline void RefreshZonesFromLiveConfig() {
-	void* cfg = CallOrigConfigGet(RealUnixTime(), nullptr);
+	if (!g_eng.configGet) return;
+	void* cfg = g_eng.configGet(RealUnixTime(), nullptr);
 	if (!cfg || !IsReadable(cfg, kConfigReadSize)) return;
 
 	uint8_t* zonesPtr = nullptr;
@@ -533,69 +703,24 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 	}
 
 	const uint8_t* hits[2] = {};
-	const uint8_t* getUnixTimeAddr = nullptr;
 	if (FindPattern(textFrom, textSize, kPatConfigNow, hits) == 1) {
-		getUnixTimeAddr = TargetOfRel32(hits[0] + kConfigNowTimeOff);
-		if (getUnixTimeAddr >= textFrom && getUnixTimeAddr < textFrom + textSize) {
-			char tmsg[192];
-			std::snprintf(tmsg, sizeof(tmsg), "TZ Manager: found GetUnixTime at +0x%llX (via ConfigNow +0x%llX)",
-				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(getUnixTimeAddr) - g_eng.gameBase),
-				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(hits[0]) - g_eng.gameBase));
-			D2RL::LogInfo(ctx, tmsg);
-		} else {
-			getUnixTimeAddr = nullptr;
-		}
-
 		const uint8_t* cfgGet = TargetOfRel32(hits[0] + kConfigNowGetOff);
 		Pattern pCfg = ParsePattern(kPatConfigGet);
 		if (cfgGet >= textFrom && cfgGet + pCfg.size <= textFrom + textSize && MatchesPattern(cfgGet, pCfg)) {
-			g_eng.configGet    = reinterpret_cast<ConfigGetFn>(const_cast<uint8_t*>(cfgGet));
-			g_eng.configGetRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(cfgGet) - g_eng.gameBase);
+			g_eng.configGet = reinterpret_cast<ConfigGetFn>(const_cast<uint8_t*>(cfgGet));
 			char msg[192];
 			std::snprintf(msg, sizeof(msg), "TZ Manager: found ConfigGet at +0x%llX",
-				static_cast<unsigned long long>(g_eng.configGetRva));
+				static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(cfgGet) - g_eng.gameBase));
 			D2RL::LogInfo(ctx, msg);
 		}
 	}
 
 	if (FindPattern(textFrom, textSize, kPatGameDesecrateZone, hits) == 1) {
-		const uint8_t* gdzAddr = hits[0];
-		g_eng.gdzRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gdzAddr) - g_eng.gameBase);
+		g_eng.gdzRva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hits[0]) - g_eng.gameBase);
 		char msg[160];
 		std::snprintf(msg, sizeof(msg), "TZ Manager: found GameDesecrateZone at +0x%llX",
 			static_cast<unsigned long long>(g_eng.gdzRva));
 		D2RL::LogInfo(ctx, msg);
-
-		// Diagnostic: log callers of GameDesecrateZone and nearby GetUnixTime calls
-		int gdzCallers = 0;
-		for (const uint8_t* at = textFrom; at + 5 <= textFrom + textSize; ++at) {
-			at = static_cast<const uint8_t*>(std::memchr(at, 0xE8, static_cast<size_t>(textFrom + textSize - 5 - at) + 1));
-			if (!at) break;
-			if (TargetOfRel32(at) == gdzAddr) {
-				++gdzCallers;
-				if (gdzCallers <= 8) {
-					char cmsg[256];
-					std::snprintf(cmsg, sizeof(cmsg), "TZ Manager: GameDesecrateZone caller #%d at +0x%llX",
-						gdzCallers, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(at) - g_eng.gameBase));
-					D2RL::LogInfo(ctx, cmsg);
-
-					if (getUnixTimeAddr) {
-						const uint8_t* winStart = (at > textFrom + 0x400) ? (at - 0x400) : textFrom;
-						const uint8_t* winEnd   = (at + 0x400 < textFrom + textSize - 5) ? (at + 0x400) : (textFrom + textSize - 5);
-						for (const uint8_t* p = winStart; p <= winEnd; ++p) {
-							if (*p == 0xE8 && TargetOfRel32(p) == getUnixTimeAddr) {
-								char umsg[256];
-								std::snprintf(umsg, sizeof(umsg),
-									"TZ Manager:   nearby GetUnixTime call at +0x%llX (delta %+lld from GDZ caller #%d)",
-									static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p) - g_eng.gameBase),
-									static_cast<long long>(p - at), gdzCallers);
-								D2RL::LogInfo(ctx, umsg);
-							}
-						}
-					}
-				}
-			}
-		}
 	} else {
 		D2RL::LogWarn(ctx, "TZ Manager: GameDesecrateZone pattern not found on this D2R build; running in UI-only mode.");
 		return false;
@@ -651,60 +776,7 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 	g_eng.wrapTx  = tx;
 	g_eng.hookInstalled.store(true, std::memory_order_release);
 	D2RL::LogInfo(ctx, "TZ Manager: successfully wrapped GameDesecrateZone via MutationService.");
-
-	// Also wrap ConfigGet in a separate transaction so D2R's TZ config lookup uses the virtual clock
-	if (g_eng.configGetRva != 0) {
-		D2RL::Mutations::TransactionHandle cfgTx = D2RL::Mutations::InvalidTransactionHandle;
-		if (mutations->beginTransaction(ctx, &cfgTx) == D2RL::Mutations::Result::Success) {
-			D2RL::Mutations::FunctionWrapRequest cfgReq{};
-			cfgReq.structSize       = D2RL::Mutations::FunctionWrapRequestSize;
-			cfgReq.flags            = 0;
-			cfgReq.priority         = 100;
-			cfgReq.functionRva      = g_eng.configGetRva;
-			cfgReq.expectedRevision = 0;
-			cfgReq.wrapper          = reinterpret_cast<void*>(&WrappedConfigGet);
-
-			D2RL::Mutations::OperationHandle cfgOp = D2RL::Mutations::InvalidOperationHandle;
-			if (mutations->stageFunctionWrap(ctx, cfgTx, &cfgReq, &cfgOp) == D2RL::Mutations::Result::Success) {
-				D2RL::Mutations::CommitResult cfgCr{};
-				cfgCr.structSize = D2RL::Mutations::CommitResultSize;
-				if (mutations->commit(ctx, cfgTx, &cfgCr) == D2RL::Mutations::Result::Success) {
-					void* cfgNext = nullptr;
-					if (mutations->getFunctionWrapNext(ctx, cfgTx, cfgOp, &cfgNext) == D2RL::Mutations::Result::Success && cfgNext) {
-						g_eng.origConfigGet = reinterpret_cast<ConfigGetFn>(cfgNext);
-						g_eng.configGetTx   = cfgTx;
-						g_eng.configGetHookInstalled.store(true, std::memory_order_release);
-						D2RL::LogInfo(ctx, "TZ Manager: successfully wrapped ConfigGet via MutationService.");
-					}
-				} else {
-					char emsg[256];
-					std::snprintf(emsg, sizeof(emsg),
-						"TZ Manager: ConfigGet wrap commit failed (reason=%u, owner='%s').",
-						static_cast<unsigned>(cfgCr.failureReason), cfgCr.ownerPluginId);
-					D2RL::LogWarn(ctx, emsg);
-				}
-			} else {
-				mutations->cancelTransaction(ctx, cfgTx);
-			}
-		}
-	}
-
 	return true;
-}
-
-// Find the nearest future (or current) slot for a given zone index (searches up to 14 days)
-inline int64_t FindNextSlotForZone(int targetZoneIndex, int64_t fromUnixTime) noexcept {
-	if (targetZoneIndex < 0 || targetZoneIndex >= static_cast<int>(g_eng.zones.size())) return -1;
-	int64_t dur = SlotDurationSeconds();
-	int64_t startSlot = FloorToSlot(fromUnixTime);
-	const int maxSlots = static_cast<int>((14LL * 86400LL) / dur);
-	for (int i = 0; i < maxSlots; ++i) {
-		int64_t t = startSlot + static_cast<int64_t>(i) * dur;
-		if (ComputeZoneIndexForSlot(t) == targetZoneIndex) {
-			return t;
-		}
-	}
-	return -1;
 }
 
 // Fallback default zone list if live config isn't ready yet on Character Select

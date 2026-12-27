@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -29,9 +30,9 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "1.3.2",
+	.version     = "2.0.2",
 	.author      = "Juni",
-	.description = "Independent Terror Zone clock and daily calendar for Single Player without changing your system clock.",
+	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
 	.reserved    = {},
 };
@@ -43,16 +44,16 @@ constexpr const char* kEventTarget     = "TzMgr";
 constexpr int         kSlotsPerView    = 24; // 2 columns x 12 rows
 
 // Services
-const D2RL::PluginContext*     g_ctx       = nullptr;
-const D2RL::ResourceService*   g_resources = nullptr;
-const D2RL::PanelService*      g_panels    = nullptr;
-const D2RL::WidgetService*     g_widgets   = nullptr;
-const D2RL::LifecycleService*  g_lifecycle = nullptr;
-const D2RL::SharedEventService* g_shared   = nullptr;
-const D2RL::ThreadService*     g_threads   = nullptr;
-const D2RL::OverlayService*    g_overlay   = nullptr;
-const D2RL::InputService*      g_input     = nullptr;
-const D2RL::MutationService*   g_mutations = nullptr;
+const D2RL::PluginContext*      g_ctx       = nullptr;
+const D2RL::ResourceService*    g_resources = nullptr;
+const D2RL::PanelService*       g_panels    = nullptr;
+const D2RL::WidgetService*      g_widgets   = nullptr;
+const D2RL::LifecycleService*   g_lifecycle = nullptr;
+const D2RL::SharedEventService* g_shared    = nullptr;
+const D2RL::ThreadService*      g_threads   = nullptr;
+const D2RL::OverlayService*     g_overlay   = nullptr;
+const D2RL::InputService*       g_input     = nullptr;
+const D2RL::MutationService*    g_mutations = nullptr;
 
 // Registration handles
 D2RL::Resources::RegistrationHandle     g_barLayoutRes      = D2RL::Resources::InvalidHandle;
@@ -61,12 +62,12 @@ D2RL::Resources::RegistrationHandle     g_hudClockLayoutRes = D2RL::Resources::I
 D2RL::Panels::RegistrationHandle        g_barPanel          = D2RL::Panels::InvalidHandle;
 D2RL::Panels::RegistrationHandle        g_modalPanel        = D2RL::Panels::InvalidHandle;
 D2RL::Panels::RegistrationHandle        g_hudClockPanel     = D2RL::Panels::InvalidHandle;
-D2RL::Lifecycle::ListenerHandle         g_gameplayLsnReady = 0;
-D2RL::Lifecycle::ListenerHandle         g_gameplayLsnLeft  = 0;
-D2RL::Lifecycle::ListenerHandle         g_dataTablesLsn    = 0;
-D2RL::SharedEvents::ListenerHandle      g_uiMsgLsn       = 0;
-D2RL::Overlay::CallbackHandle           g_frameCb        = 0;
-D2RL::Input::KeyListenerHandle          g_keyLsn         = 0;
+D2RL::Lifecycle::ListenerHandle         g_gameplayLsnReady  = 0;
+D2RL::Lifecycle::ListenerHandle         g_gameplayLsnLeft   = 0;
+D2RL::Lifecycle::ListenerHandle         g_dataTablesLsn     = 0;
+D2RL::SharedEvents::ListenerHandle      g_uiMsgLsn          = 0;
+D2RL::Overlay::CallbackHandle           g_frameCb           = 0;
+D2RL::Input::KeyListenerHandle          g_keyLsn            = 0;
 
 // Dynamic state
 std::atomic<bool>     g_stopping{false};
@@ -76,9 +77,10 @@ std::atomic<bool>     g_uiSyncPending{false};
 std::atomic<bool>     g_resetHandles{false};
 std::atomic<bool>     g_modalDirty{true};
 std::atomic<uint64_t> g_frameCounter{0};
-uint64_t              g_lastSyncFrame = 0;
-int64_t               g_lastClockSec  = 0;
-uint64_t              g_lastClickMs   = 0;
+uint64_t              g_lastSyncFrame  = 0;
+int64_t               g_lastClockSec   = 0;
+int64_t               g_lastRenderedSlot = -1;
+uint64_t              g_lastClickMs    = 0;
 
 // UI thread cached handles & state (never trusted across panel reopen)
 D2RL::Widgets::WidgetHandle g_charSelectPanel = D2RL::Widgets::InvalidHandle;
@@ -89,59 +91,118 @@ bool g_barEventsBound       = false;
 bool g_modalEventsBound     = false;
 bool g_modalActuallyOpened  = false;
 std::string g_lastHudClockText;
-int  g_barShownState    = -1; // -1 unknown, 0 synced, 1 desynced
-int  g_modalMode        = 0;  // 0 = Daily Calendar, 1 = Find Zone
-int  g_dayOffset        = 0;  // days from today (local time)
+int  g_barShownState    = -1; // -1 unknown, 0 synced, 1 custom/unsynced
+int  g_modalMode        = 1;  // 0 = Today's Zones (read-only), 1 = Select Zones (multi-select)
 int  g_halfDay          = 0;  // 0 = AM (00:00..11:30), 1 = PM (12:00..23:30)
 int  g_findPage         = 0;  // 0 = zones 0..23, 1 = zones 24..33
-int64_t g_slotTimestamps[kSlotsPerView] = {};
-int     g_slotZoneIndices[kSlotsPerView] = {};
-int     g_slotActiveState[kSlotsPerView] = {};
-int     g_lastModeRendered = -1;
-int     g_lastToggleState  = -1; // 0=ViewPM, 1=ViewAM, 2=NextPage, 3=PrevPage, 4=Hidden
-std::string g_footerMessage = "Synced to native system time. OS clock and .d2s saves are never modified.";
+int  g_slotZoneIndices[kSlotsPerView] = {};
+int  g_slotActiveState[kSlotsPerView] = {}; // -1=init, 0=hidden, 1=btn, 2=btn-act, 3=ro, 4=ro-act
+int  g_lastModeRendered = -1;
+int  g_lastToggleState  = -1; // 0=ViewPM, 1=ViewAM, 2=NextPage, 3=PrevPage, 4=Hidden
+std::string g_footerMessage = "Synced to native schedule. OS clock and .d2s saves are never modified.";
 
 // ---------------------------------------------------------------------------
 // Config Persistence (d2rloader/config/terror-zone-manager.toml)
 // ---------------------------------------------------------------------------
+std::string TrimAscii(const std::string& s) {
+	size_t a = 0;
+	while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+	size_t b = s.size();
+	while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+	return s.substr(a, b - a);
+}
+
 void LoadConfig(const D2RL::PluginContext* ctx) noexcept {
 	if (!ctx) return;
 	(void)ctx->EnsureConfig();
-	char buf[4096] = {};
+	char buf[8192] = {};
 	uint32_t needed = 0;
 	if (!ctx->ReadConfig(buf, sizeof(buf) - 1, &needed)) return;
 
-	const char* p = std::strstr(buf, "time_offset_seconds");
-	if (p) {
-		p = std::strchr(p, '=');
-		if (p) {
-			++p;
-			while (*p == ' ' || *p == '\t') ++p;
-			int64_t off = std::strtoll(p, nullptr, 10);
-			// Sanity clamp to +/- 10 years
-			constexpr int64_t kMaxOff = 10LL * 365 * 86400;
-			if (off >= -kMaxOff && off <= kMaxOff) {
-				TzEngine::g_eng.timeOffsetSeconds.store(off, std::memory_order_release);
+	std::vector<std::string> ids;
+	int64_t anchorSlot = 0;
+
+	const char* line = buf;
+	while (line && *line) {
+		const char* nl = std::strchr(line, '\n');
+		std::string row = nl ? std::string(line, static_cast<size_t>(nl - line)) : std::string(line);
+		line = nl ? (nl + 1) : nullptr;
+
+		// Strip comment
+		size_t hash = row.find('#');
+		if (hash != std::string::npos) row.resize(hash);
+		row = TrimAscii(row);
+		if (row.empty()) continue;
+
+		size_t eq = row.find('=');
+		if (eq == std::string::npos) continue;
+		std::string key = TrimAscii(row.substr(0, eq));
+		std::string val = TrimAscii(row.substr(eq + 1));
+
+		if (key == "selected_zones") {
+			if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
+				val = val.substr(1, val.size() - 2);
 			}
+			size_t pos = 0;
+			while (pos < val.size()) {
+				size_t comma = val.find(',', pos);
+				std::string tok = (comma == std::string::npos)
+					? val.substr(pos)
+					: val.substr(pos, comma - pos);
+				tok = TrimAscii(tok);
+				if (!tok.empty()) ids.push_back(std::move(tok));
+				if (comma == std::string::npos) break;
+				pos = comma + 1;
+			}
+		} else if (key == "rotation_anchor_slot") {
+			anchorSlot = std::strtoll(val.c_str(), nullptr, 10);
 		}
 	}
-	char msg[160];
-	std::snprintf(msg, sizeof(msg), "TZ Manager: loaded config time_offset_seconds = %lld",
-		static_cast<long long>(TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire)));
+
+	TzEngine::SetCustomZonesFromConfig(std::move(ids), anchorSlot);
+
+	const auto snap = TzEngine::GetCustomRotationSnapshot(TzEngine::RealUnixTime());
+	char msg[192];
+	std::snprintf(msg, sizeof(msg),
+		"TZ Manager: loaded config (%zu custom zones, anchor=%lld)",
+		snap.count, static_cast<long long>(snap.anchorSlot));
 	D2RL::LogInfo(ctx, msg);
+
+	if (snap.active) {
+		if (snap.count == 1) {
+			g_footerMessage = "Custom lock active: " + TzEngine::DisplayNameForZoneId(snap.activeId) +
+				". Click RESYNC TIME to return to native schedule.";
+		} else {
+			g_footerMessage = "Custom rotation active (" + std::to_string(snap.count) +
+				" zones, rotating every " + std::to_string(TzEngine::g_eng.slotDurationMinutes) + "m on :00 / :30).";
+		}
+	}
 }
 
 void SaveConfig(const D2RL::PluginContext* ctx) noexcept {
 	if (!ctx) return;
-	const int64_t off = TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-	char toml[512];
-	std::snprintf(toml, sizeof(toml),
-		"# Terror Zone Manager - configuration\n"
-		"# Independent Terror Zone clock for Diablo II: Resurrected Single Player.\n"
-		"# Does NOT modify your operating system clock or .d2s save file timestamps.\n\n"
-		"time_offset_seconds = %lld\n",
-		static_cast<long long>(off));
-	(void)ctx->WriteConfig(toml);
+	const auto snap = TzEngine::GetCustomRotationSnapshot(TzEngine::RealUnixTime());
+	std::string csv;
+	for (size_t i = 0; i < snap.ids.size(); ++i) {
+		if (i > 0) csv += ',';
+		csv += snap.ids[i];
+	}
+
+	std::string toml;
+	toml.reserve(512 + csv.size());
+	toml += "# Terror Zone Manager - configuration\n";
+	toml += "# Custom Terror Zone rotation for Diablo II: Resurrected Single Player.\n";
+	toml += "# Does NOT modify your operating system clock or .d2s save file timestamps.\n\n";
+	toml += "# Comma-separated list of selected Terror Zone IDs in rotation order (empty = synced to native schedule).\n";
+	toml += "selected_zones = \"";
+	toml += csv;
+	toml += "\"\n\n";
+	toml += "# Unix timestamp of the 30-minute slot where rotation started (0 = synced).\n";
+	toml += "rotation_anchor_slot = ";
+	toml += std::to_string(snap.active ? snap.anchorSlot : 0LL);
+	toml += "\n";
+
+	(void)ctx->WriteConfig(toml.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -161,26 +222,6 @@ int64_t LocalMidnightUnix(int dayOffset) noexcept {
 	t.tm_isdst = -1;
 	t.tm_mday += dayOffset;
 	return static_cast<int64_t>(std::mktime(&t));
-}
-
-std::string FormatOffset(int64_t offsetSec) {
-	if (offsetSec == 0) return "Synced";
-	char sign = offsetSec >= 0 ? '+' : '-';
-	int64_t a = offsetSec >= 0 ? offsetSec : -offsetSec;
-	int64_t days  = a / 86400;
-	int64_t hours = (a % 86400) / 3600;
-	int64_t mins  = (a % 3600) / 60;
-	char buf[64];
-	if (days > 0) {
-		std::snprintf(buf, sizeof(buf), "%c%lldd %lldh %lldm", sign,
-			static_cast<long long>(days), static_cast<long long>(hours), static_cast<long long>(mins));
-	} else if (hours > 0) {
-		std::snprintf(buf, sizeof(buf), "%c%lldh %02lldm", sign,
-			static_cast<long long>(hours), static_cast<long long>(mins));
-	} else {
-		std::snprintf(buf, sizeof(buf), "%c%lldm", sign, static_cast<long long>(mins));
-	}
-	return buf;
 }
 
 std::string FormatDateTime(int64_t unixSec) {
@@ -207,7 +248,7 @@ std::string FormatSlotHHMM(int64_t unixSec) {
 	return buf;
 }
 
-std::string ZoneNameForTimestamp(int64_t unixSec) {
+std::string NativeZoneNameForTimestamp(int64_t unixSec) {
 	TzEngine::EnsureFallbackZones();
 	int idx = TzEngine::ComputeZoneIndexForSlot(TzEngine::FloorToSlot(unixSec));
 	if (idx >= 0 && idx < static_cast<int>(TzEngine::g_eng.zones.size())) {
@@ -226,14 +267,14 @@ std::string BuildHudClockLayoutJson() {
   "fields": {
     "priority": 100,
     "anchor": { "x": 1.0, "y": 0.0 },
-    "rect": { "x": -550, "y": 32, "width": 500, "height": 40 }
+    "rect": { "x": -750, "y": 32, "width": 700, "height": 40 }
   },
   "children": [
     {
       "type": "TextBoxWidget",
       "name": "TzClockText",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 500, "height": 40 },
+        "rect": { "x": 0, "y": 0, "width": 700, "height": 40 },
         "text": "",
         "style": {
           "fontFace": "Exocet",
@@ -290,7 +331,7 @@ std::string BuildBarLayoutJson() {
 
 std::string BuildModalLayoutJson() {
 	std::string j;
-	j.reserve(32768);
+	j.reserve(40960);
 	j += R"json({
   "type": "Panel",
   "name": "terror-zone-manager/TzModal",
@@ -380,8 +421,8 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "StatusSynced",
           "fields": {
-            "rect": { "x": 106, "y": 154, "width": 580, "height": 38 },
-            "text": "CLOCK: SYNCED (NATIVE TIME)",
+            "rect": { "x": 106, "y": 154, "width": 660, "height": 38 },
+            "text": "MODE: SYNCED (NATIVE SCHEDULE)",
             "style": {
               "fontFace": "Formal",
               "pointSize": 26,
@@ -395,8 +436,8 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "StatusDesynced",
           "fields": {
-            "rect": { "x": 106, "y": 154, "width": 580, "height": 38 },
-            "text": "CLOCK: DESYNCED",
+            "rect": { "x": 106, "y": 154, "width": 660, "height": 38 },
+            "text": "MODE: CUSTOM ROTATION",
             "style": {
               "fontFace": "Formal",
               "pointSize": 26,
@@ -410,12 +451,12 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "VirtualClockText",
           "fields": {
-            "rect": { "x": 698, "y": 154, "width": 560, "height": 38 },
+            "rect": { "x": 780, "y": 154, "width": 510, "height": 38 },
             "text": "",
             "style": {
               "fontFace": "Formal",
               "pointSize": 24,
-              "alignment": { "h": "left", "v": "center" },
+              "alignment": { "h": "right", "v": "center" },
               "dropShadow": "$DefaultDropShadow",
               "fontColor": "$FontColorWhite"
             }
@@ -425,11 +466,11 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "ActiveTzText",
           "fields": {
-            "rect": { "x": 106, "y": 198, "width": 1160, "height": 38 },
+            "rect": { "x": 106, "y": 198, "width": 1190, "height": 38 },
             "text": "",
             "style": {
               "fontFace": "Formal",
-              "pointSize": 26,
+              "pointSize": 25,
               "alignment": { "h": "left", "v": "center" },
               "dropShadow": "$DefaultDropShadow",
               "fontColor": "$FontColorGoldYellow"
@@ -459,38 +500,12 @@ std::string BuildModalLayoutJson() {
         },
         {
           "type": "ButtonWidget",
-          "name": "TabCalBtn",
-          "fields": {
-            "rect": { "x": 76, "y": 264, "width": 240, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "CALENDAR",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
-            "textColor": "$LightButtonTextColor",
-            "sound": "cursor_menu_select_hd"
-          }
-        },
-        {
-          "type": "ButtonWidget",
-          "name": "TabCalActBtn",
-          "fields": {
-            "rect": { "x": 76, "y": 264, "width": 240, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "CALENDAR",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
-            "textColor": "$LightButtonTextColor",
-            "sound": "cursor_menu_select_hd"
-          }
-        },
-        {
-          "type": "ButtonWidget",
           "name": "TabFindBtn",
           "fields": {
-            "rect": { "x": 330, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 76, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "FIND ZONE",
+            "textString": "SELECT ZONES",
             "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -500,10 +515,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabFindActBtn",
           "fields": {
-            "rect": { "x": 330, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 76, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "FIND ZONE",
+            "textString": "SELECT ZONES",
             "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -511,12 +526,12 @@ std::string BuildModalLayoutJson() {
         },
         {
           "type": "ButtonWidget",
-          "name": "PrevDayBtn",
+          "name": "TabCalBtn",
           "fields": {
-            "rect": { "x": 698, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 392, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "< PREV DAY",
+            "textString": "TODAY'S ZONES",
             "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -524,25 +539,12 @@ std::string BuildModalLayoutJson() {
         },
         {
           "type": "ButtonWidget",
-          "name": "TodayBtn",
+          "name": "TabCalActBtn",
           "fields": {
-            "rect": { "x": 952, "y": 264, "width": 240, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn",
+            "rect": { "x": 392, "y": 264, "width": 300, "height": 50 },
+            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "TODAY",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
-            "textColor": "$LightButtonTextColor",
-            "sound": "cursor_menu_select_hd"
-          }
-        },
-        {
-          "type": "ButtonWidget",
-          "name": "NextDayBtn",
-          "fields": {
-            "rect": { "x": 1206, "y": 264, "width": 240, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "NEXT DAY >",
+            "textString": "TODAY'S ZONES",
             "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -552,7 +554,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewPm",
           "fields": {
-            "rect": { "x": 1502, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "PM (12-23) >",
@@ -565,7 +567,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewAm",
           "fields": {
-            "rect": { "x": 1502, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "< AM (00-11)",
@@ -578,7 +580,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnNextPage",
           "fields": {
-            "rect": { "x": 1502, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "NEXT PAGE >",
@@ -591,7 +593,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnPrevPage",
           "fields": {
-            "rect": { "x": 1502, "y": 264, "width": 240, "height": 50 },
+            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "< PREV PAGE",
@@ -617,8 +619,10 @@ std::string BuildModalLayoutJson() {
         },
 )json";
 
-	// 24 clickable slot rows: 2 columns x 12 rows (790x44 each)
-	char buf[2048];
+	// 24 slot rows: 2 columns x 12 rows (790x44 each)
+	// Today's Zones uses non-interactive ImageWidgets (Slot%dRo / Slot%dRoAct);
+	// Select Zones uses clickable ButtonWidgets (Slot%dBtn / Slot%dActBtn).
+	char buf[2560];
 	for (int i = 0; i < kSlotsPerView; ++i) {
 		int col = i / 12;
 		int row = i % 12;
@@ -626,6 +630,22 @@ std::string BuildModalLayoutJson() {
 		int y = 368 + row * 46;
 
 		std::snprintf(buf, sizeof(buf),
+			"        {\n"
+			"          \"type\": \"ImageWidget\",\n"
+			"          \"name\": \"Slot%dRo\",\n"
+			"          \"fields\": {\n"
+			"            \"rect\": { \"x\": %d, \"y\": %d, \"width\": 790, \"height\": 44 },\n"
+			"            \"filename\": \"d2rloader/terror-zone-manager/slot-ro\"\n"
+			"          }\n"
+			"        },\n"
+			"        {\n"
+			"          \"type\": \"ImageWidget\",\n"
+			"          \"name\": \"Slot%dRoAct\",\n"
+			"          \"fields\": {\n"
+			"            \"rect\": { \"x\": %d, \"y\": %d, \"width\": 790, \"height\": 44 },\n"
+			"            \"filename\": \"d2rloader/terror-zone-manager/slot-ro-active\"\n"
+			"          }\n"
+			"        },\n"
 			"        {\n"
 			"          \"type\": \"ButtonWidget\",\n"
 			"          \"name\": \"Slot%dBtn\",\n"
@@ -661,7 +681,7 @@ std::string BuildModalLayoutJson() {
 			"            }\n"
 			"          }\n"
 			"        },\n",
-			i, x, y, i, x, y, i, x + 18, y + 4);
+			i, x, y, i, x, y, i, x, y, i, x, y, i, x + 18, y + 4);
 		j += buf;
 	}
 
@@ -738,38 +758,41 @@ void ClearCachedHandles() noexcept {
 	g_barShownState       = -1;
 	g_lastModeRendered    = -1;
 	g_lastToggleState     = -1;
+	g_lastRenderedSlot    = -1;
 	for (int i = 0; i < kSlotsPerView; ++i) g_slotActiveState[i] = -1;
 }
 
 // ---------------------------------------------------------------------------
-// In-Game Top-Right TZ Clock Panel (UI Thread Only)
-// Displays "TZ: hh:mm AM/PM" above the native top-right clock when desynced.
+// In-Game Top-Right TZ HUD Panel (UI Thread Only)
+// Displays "TZ Locked: <Zone>" (1 zone) or "TZ Next: <NextZone>" (2+ zones)
+// above D2R's native top-right clock when custom rotation is active.
 // ---------------------------------------------------------------------------
-std::string FormatTzHudClock(int64_t unixSec) {
-	std::tm t{};
-	if (!ToLocalTm(unixSec, &t)) return "";
-	int h12 = t.tm_hour % 12;
-	if (h12 == 0) h12 = 12;
-	const char* ampm = (t.tm_hour >= 12) ? "PM" : "AM";
-	char buf[48];
-	std::snprintf(buf, sizeof(buf), "TZ: %02d:%02d %s", h12, t.tm_min, ampm);
-	return buf;
+std::string FormatTzHudText(int64_t realNow) {
+	const auto snap = TzEngine::GetCustomRotationSnapshot(realNow);
+	if (!snap.active) return "";
+
+	if (snap.count == 1) {
+		const std::string activeShort = TzEngine::ShortZoneName(TzEngine::DisplayNameForZoneId(snap.activeId));
+		return "TZ Locked: " + activeShort;
+	}
+
+	const std::string nextShort = TzEngine::ShortZoneName(TzEngine::DisplayNameForZoneId(snap.nextId));
+	return "TZ Next: " + nextShort;
 }
 
 void SyncHudClockOnUiThread(const D2RL::PluginContext* ctx, bool inGame) noexcept {
 	if (!ctx || !g_panels || !g_widgets || g_hudClockPanel == D2RL::Panels::InvalidHandle) return;
 
-	const int64_t offset = TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-	const bool wantClock = inGame &&
-	                       TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
-	                       offset != 0;
+	const bool wantHud = inGame &&
+	                     TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
+	                     TzEngine::IsCustomMode();
 
 	D2RL::Panels::PanelInfo info{};
 	info.structSize = D2RL::Panels::PanelInfoSize;
 	const bool haveInfo  = g_panels->getPanelInfo(ctx, g_hudClockPanel, &info) == D2RL::Panels::Result::Success;
 	const bool clockOpen = haveInfo && info.presentationState == D2RL::Panels::PresentationState::Open;
 
-	if (wantClock) {
+	if (wantHud) {
 		if (!clockOpen) {
 			if (haveInfo && info.presentationState == D2RL::Panels::PresentationState::Unknown) {
 				g_panels->closePanel(ctx, g_hudClockPanel);
@@ -782,7 +805,7 @@ void SyncHudClockOnUiThread(const D2RL::PluginContext* ctx, bool inGame) noexcep
 				g_widgets->findPanel(ctx, kHudClockPanelId, &g_hudClockWidget);
 			}
 			if (g_hudClockWidget != D2RL::Widgets::InvalidHandle) {
-				const std::string text = FormatTzHudClock(TzEngine::RealUnixTime() + offset);
+				const std::string text = FormatTzHudText(TzEngine::RealUnixTime());
 				if (!text.empty() && text != g_lastHudClockText) {
 					SetText(ctx, g_hudClockWidget, "TzClockText", text);
 					g_lastHudClockText = text;
@@ -801,32 +824,70 @@ bool g_loggedBarOpen = false;
 // ---------------------------------------------------------------------------
 // Modal Rendering (UI Thread Only)
 // ---------------------------------------------------------------------------
+void ApplySlotVisualState(const D2RL::PluginContext* ctx, int i, int wantState) noexcept {
+	if (g_slotActiveState[i] == wantState) return;
+	char ro[24], roAct[24], btn[24], btnAct[24];
+	std::snprintf(ro,     sizeof(ro),     "Slot%dRo",     i);
+	std::snprintf(roAct,  sizeof(roAct),  "Slot%dRoAct",  i);
+	std::snprintf(btn,    sizeof(btn),    "Slot%dBtn",    i);
+	std::snprintf(btnAct, sizeof(btnAct), "Slot%dActBtn", i);
+
+	SetVisible(ctx, g_modalWidget, ro,     wantState == 3);
+	SetVisible(ctx, g_modalWidget, roAct,  wantState == 4);
+	SetVisible(ctx, g_modalWidget, btn,    wantState == 1);
+	SetVisible(ctx, g_modalWidget, btnAct, wantState == 2);
+	g_slotActiveState[i] = wantState;
+}
+
 void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noexcept {
 	if (g_modalWidget == D2RL::Widgets::InvalidHandle) return;
 	TzEngine::EnsureFallbackZones();
 
 	const int64_t realNow  = TzEngine::RealUnixTime();
-	const int64_t offset   = TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-	const int64_t virtNow  = realNow + offset;
 	const int64_t dur      = TzEngine::SlotDurationSeconds();
-	const int64_t virtSlot = TzEngine::FloorToSlot(virtNow);
 	const int64_t realSlot = TzEngine::FloorToSlot(realNow);
-	const int64_t remSec   = (virtSlot + dur) - virtNow;
-	const bool    desynced = (offset != 0);
+	const int64_t remSec   = (realSlot + dur) - realNow;
+	const auto    snap     = TzEngine::GetCustomRotationSnapshot(realNow);
 
-	// Always update live clock + countdown
-	SetVisible(ctx, g_modalWidget, "StatusSynced",   !desynced);
-	SetVisible(ctx, g_modalWidget, "StatusDesynced",  desynced);
-	if (desynced) {
-		SetText(ctx, g_modalWidget, "StatusDesynced", "CLOCK: DESYNCED (" + FormatOffset(offset) + ")");
+	if (realSlot != g_lastRenderedSlot) {
+		g_lastRenderedSlot = realSlot;
+		fullRefresh = true;
 	}
-	SetText(ctx, g_modalWidget, "VirtualClockText", "Clock: " + FormatDateTime(virtNow));
 
-	char activeBuf[256];
-	std::snprintf(activeBuf, sizeof(activeBuf), "Active TZ: %s  (%lldm %02llds left)",
-		ZoneNameForTimestamp(virtNow).c_str(),
-		static_cast<long long>(remSec / 60),
-		static_cast<long long>(remSec % 60));
+	// Always update live clock + countdown + mode header
+	SetVisible(ctx, g_modalWidget, "StatusSynced",   !snap.active);
+	SetVisible(ctx, g_modalWidget, "StatusDesynced",  snap.active);
+	if (snap.active) {
+		if (snap.count == 1) {
+			SetText(ctx, g_modalWidget, "StatusDesynced", "MODE: CUSTOM LOCK (1 ZONE)");
+		} else {
+			SetText(ctx, g_modalWidget, "StatusDesynced",
+				"MODE: CUSTOM ROTATION (" + std::to_string(snap.count) + " ZONES)");
+		}
+	}
+	SetText(ctx, g_modalWidget, "VirtualClockText", "Time: " + FormatDateTime(realNow));
+
+	char activeBuf[320];
+	if (!snap.active) {
+		std::snprintf(activeBuf, sizeof(activeBuf), "Active TZ: %s  (%lldm %02llds left)",
+			NativeZoneNameForTimestamp(realNow).c_str(),
+			static_cast<long long>(remSec / 60),
+			static_cast<long long>(remSec % 60));
+	} else if (snap.count == 1) {
+		const std::string activeName = TzEngine::DisplayNameForZoneId(snap.activeId);
+		std::snprintf(activeBuf, sizeof(activeBuf), "Active TZ: %s  (Locked — %lldm %02llds to refresh)",
+			activeName.c_str(),
+			static_cast<long long>(remSec / 60),
+			static_cast<long long>(remSec % 60));
+	} else {
+		const std::string activeName = TzEngine::DisplayNameForZoneId(snap.activeId);
+		const std::string nextShort  = TzEngine::ShortZoneName(TzEngine::DisplayNameForZoneId(snap.nextId));
+		std::snprintf(activeBuf, sizeof(activeBuf), "Active TZ: %s  (%lldm %02llds)   |   Next: %s",
+			activeName.c_str(),
+			static_cast<long long>(remSec / 60),
+			static_cast<long long>(remSec % 60),
+			nextShort.c_str());
+	}
 	SetText(ctx, g_modalWidget, "ActiveTzText", activeBuf);
 	SetText(ctx, g_modalWidget, "FooterText", g_footerMessage);
 
@@ -839,15 +900,12 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 		SetVisible(ctx, g_modalWidget, "TabCalActBtn",   calMode);
 		SetVisible(ctx, g_modalWidget, "TabFindBtn",     calMode);
 		SetVisible(ctx, g_modalWidget, "TabFindActBtn", !calMode);
-		SetVisible(ctx, g_modalWidget, "PrevDayBtn",     calMode);
-		SetVisible(ctx, g_modalWidget, "TodayBtn",       calMode);
-		SetVisible(ctx, g_modalWidget, "NextDayBtn",     calMode);
 		g_lastModeRendered = g_modalMode;
 	}
 
 	if (g_modalMode == 0) {
-		// DAILY CALENDAR VIEW
-		const int64_t dayStart = LocalMidnightUnix(g_dayOffset);
+		// TODAY'S ZONES VIEW (READ-ONLY)
+		const int64_t dayStart = LocalMidnightUnix(0);
 		const int slotsPerDay = static_cast<int>(86400 / dur);
 		const bool needsHalfToggle = (slotsPerDay > kSlotsPerView);
 		const int wantToggle = needsHalfToggle ? (g_halfDay == 0 ? 0 : 1) : 4;
@@ -860,53 +918,45 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 		}
 
 		const int startSlotIdx = needsHalfToggle ? (g_halfDay * kSlotsPerView) : 0;
-		std::string rangeLabel = needsHalfToggle
+		const std::string rangeLabel = needsHalfToggle
 			? (g_halfDay == 0 ? "AM (00:00 - 11:30)" : "PM (12:00 - 23:30)")
 			: "Full Day (24h)";
+		const std::string statusNote = snap.active
+			? ("Native schedule (overridden by " + std::to_string(snap.count) +
+			   (snap.count == 1 ? " custom zone)" : " custom zones)"))
+			: "Native schedule (read-only)";
 		SetText(ctx, g_modalWidget, "SubHeaderText",
-			FormatDateHeading(dayStart) + "   |   " + rangeLabel + "   —   Click any slot to set TZ clock");
+			FormatDateHeading(dayStart) + "   |   " + rangeLabel + "   —   " + statusNote);
 
 		for (int i = 0; i < kSlotsPerView; ++i) {
-			char nBtn[24], aBtn[24], txt[24];
-			std::snprintf(nBtn, sizeof(nBtn), "Slot%dBtn", i);
-			std::snprintf(aBtn, sizeof(aBtn), "Slot%dActBtn", i);
-			std::snprintf(txt,  sizeof(txt),  "Slot%dText", i);
+			char txt[24];
+			std::snprintf(txt, sizeof(txt), "Slot%dText", i);
 
 			const int slotIdx = startSlotIdx + i;
 			if (slotIdx < slotsPerDay) {
 				const int64_t slotTs = dayStart + static_cast<int64_t>(slotIdx) * dur;
-				g_slotTimestamps[i] = slotTs;
-				g_slotZoneIndices[i] = TzEngine::ComputeZoneIndexForSlot(TzEngine::FloorToSlot(slotTs));
+				g_slotZoneIndices[i] = -1;
 
-				const bool isActive = (TzEngine::FloorToSlot(slotTs) == virtSlot);
-				const bool isNative = (TzEngine::FloorToSlot(slotTs) == realSlot);
-
-				const int wantState = isActive ? 2 : 1;
-				if (g_slotActiveState[i] != wantState) {
-					SetVisible(ctx, g_modalWidget, nBtn, !isActive);
-					SetVisible(ctx, g_modalWidget, aBtn,  isActive);
-					g_slotActiveState[i] = wantState;
-				}
+				const bool isNow = (TzEngine::FloorToSlot(slotTs) == realSlot);
+				const int wantState = (isNow && !snap.active) ? 4 : 3;
+				ApplySlotVisualState(ctx, i, wantState);
 				SetVisible(ctx, g_modalWidget, txt, true);
 
-				std::string label = "[" + FormatSlotHHMM(slotTs) + "]  " + ZoneNameForTimestamp(slotTs);
-				if (isActive) label += "  [ACTIVE]";
-				else if (isNative) label += "  (Now)";
+				std::string label = "[" + FormatSlotHHMM(slotTs) + "]  " + NativeZoneNameForTimestamp(slotTs);
+				if (isNow) {
+					label += snap.active ? "  (Native Now - Overridden)" : "  [NOW]";
+				}
 				SetText(ctx, g_modalWidget, txt, label);
 			} else {
-				g_slotTimestamps[i] = -1;
 				g_slotZoneIndices[i] = -1;
-				if (g_slotActiveState[i] != 0) {
-					SetVisible(ctx, g_modalWidget, nBtn, false);
-					SetVisible(ctx, g_modalWidget, aBtn, false);
-					g_slotActiveState[i] = 0;
-				}
+				ApplySlotVisualState(ctx, i, 0);
 				SetVisible(ctx, g_modalWidget, txt, false);
 			}
 		}
 	} else {
-		// FIND ZONE VIEW
-		const int totalZones = static_cast<int>(TzEngine::g_eng.zones.size());
+		// SELECT ZONES VIEW (MULTI-SELECT, IN-GAME PROGRESSION ORDER)
+		const std::vector<int> orderedZones = TzEngine::GetZonesInProgressionOrder();
+		const int totalZones = static_cast<int>(orderedZones.size());
 		const int totalPages = (totalZones + kSlotsPerView - 1) / kSlotsPerView;
 		if (g_findPage >= totalPages) g_findPage = 0;
 		const int wantToggle = (totalPages > 1) ? (g_findPage == 0 ? 2 : 3) : 4;
@@ -918,45 +968,43 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 			g_lastToggleState = wantToggle;
 		}
 
-		char sub[192];
+		char sub[224];
 		std::snprintf(sub, sizeof(sub),
-			"Find Zone (Page %d of %d)  —  Click any Terror Zone to jump to its next active slot",
-			g_findPage + 1, totalPages > 0 ? totalPages : 1);
+			"Select Zones (Page %d of %d)   —   Click zones to toggle 30m rotation (%zu selected)",
+			g_findPage + 1, totalPages > 0 ? totalPages : 1, snap.count);
 		SetText(ctx, g_modalWidget, "SubHeaderText", sub);
 
-		const int activeZoneIdx = TzEngine::ComputeZoneIndexForSlot(virtSlot);
 		const int baseIdx = g_findPage * kSlotsPerView;
 
 		for (int i = 0; i < kSlotsPerView; ++i) {
-			char nBtn[24], aBtn[24], txt[24];
-			std::snprintf(nBtn, sizeof(nBtn), "Slot%dBtn", i);
-			std::snprintf(aBtn, sizeof(aBtn), "Slot%dActBtn", i);
-			std::snprintf(txt,  sizeof(txt),  "Slot%dText", i);
+			char txt[24];
+			std::snprintf(txt, sizeof(txt), "Slot%dText", i);
 
-			const int zIdx = baseIdx + i;
-			if (zIdx < totalZones) {
+			const int ordPos = baseIdx + i;
+			if (ordPos < totalZones) {
+				const int zIdx = orderedZones[static_cast<size_t>(ordPos)];
 				g_slotZoneIndices[i] = zIdx;
-				g_slotTimestamps[i]  = -1;
-				const bool isActive = (zIdx == activeZoneIdx);
-				const int wantState = isActive ? 2 : 1;
-				if (g_slotActiveState[i] != wantState) {
-					SetVisible(ctx, g_modalWidget, nBtn, !isActive);
-					SetVisible(ctx, g_modalWidget, aBtn,  isActive);
-					g_slotActiveState[i] = wantState;
-				}
+				const auto& z = TzEngine::g_eng.zones[static_cast<size_t>(zIdx)];
+				const int order = TzEngine::GetSelectionOrder(z.id);
+				const bool isSelected  = (order > 0);
+				const bool isActiveNow = (snap.active && snap.activeId == z.id);
+
+				ApplySlotVisualState(ctx, i, isSelected ? 2 : 1);
 				SetVisible(ctx, g_modalWidget, txt, true);
 
-				std::string label = TzEngine::g_eng.zones[static_cast<size_t>(zIdx)].displayName;
-				if (isActive) label += "  [ACTIVE]";
+				std::string label;
+				if (isSelected) {
+					label = "[#" + std::to_string(order) + "]  " + z.displayName;
+					if (isActiveNow) {
+						label += (snap.count == 1) ? "  [LOCKED]" : "  [ACTIVE]";
+					}
+				} else {
+					label = z.displayName;
+				}
 				SetText(ctx, g_modalWidget, txt, label);
 			} else {
 				g_slotZoneIndices[i] = -1;
-				g_slotTimestamps[i]  = -1;
-				if (g_slotActiveState[i] != 0) {
-					SetVisible(ctx, g_modalWidget, nBtn, false);
-					SetVisible(ctx, g_modalWidget, aBtn, false);
-					g_slotActiveState[i] = 0;
-				}
+				ApplySlotVisualState(ctx, i, 0);
 				SetVisible(ctx, g_modalWidget, txt, false);
 			}
 		}
@@ -1033,21 +1081,29 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 					BindClick(ctx, g_barWidget, "TzBtnDesynced", "OpenModal");
 					g_barEventsBound = true;
 				}
-				const int64_t off = TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire);
-				const int wantState = (off != 0) ? 1 : 0;
+				const int64_t realNow = TzEngine::RealUnixTime();
+				const auto snap = TzEngine::GetCustomRotationSnapshot(realNow);
+				const int wantState = snap.active ? 1 : 0;
 				if (g_barShownState != wantState) {
 					SetVisible(ctx, g_barWidget, "TzBtnSynced",   wantState == 0);
 					SetVisible(ctx, g_barWidget, "TzBtnDesynced", wantState == 1);
 					g_barShownState = wantState;
 				}
 
-				const int64_t vNow = TzEngine::VirtualUnixTime();
-				const int64_t rem  = (TzEngine::FloorToSlot(vNow) + TzEngine::SlotDurationSeconds()) - vNow;
-				std::string tip = (wantState == 1)
-					? ("Terror Zone Manager (Desynced " + FormatOffset(off) + ")\nActive: " +
-					   ZoneNameForTimestamp(vNow) + " (" + std::to_string(rem / 60) + "m left)\nClick to select zone or resync")
-					: ("Terror Zone Manager (Synced)\nActive: " +
-					   ZoneNameForTimestamp(vNow) + " (" + std::to_string(rem / 60) + "m left)\nClick to open TZ schedule");
+				const int64_t rem = (TzEngine::FloorToSlot(realNow) + TzEngine::SlotDurationSeconds()) - realNow;
+				const std::string remStr = (rem >= 60) ? (std::to_string(rem / 60) + "m") : "<1m";
+				std::string tip;
+				if (!snap.active) {
+					tip = "Terror Zone Manager (Synced)\nActive: " +
+						NativeZoneNameForTimestamp(realNow) + " (" + remStr + " left)\nClick to view today's zones or select custom rotation";
+				} else if (snap.count == 1) {
+					tip = "Terror Zone Manager (Custom Lock)\nLocked: " +
+						TzEngine::DisplayNameForZoneId(snap.activeId) + "\nClick to edit zones or resync";
+				} else {
+					tip = "Terror Zone Manager (Custom Rotation: " + std::to_string(snap.count) + " zones)\nActive: " +
+						TzEngine::DisplayNameForZoneId(snap.activeId) + " (" + remStr + " left)\nNext: " +
+						TzEngine::DisplayNameForZoneId(snap.nextId) + "\nClick to edit zones or resync";
+				}
 				SetTooltip(ctx, g_barWidget, "TzBtnSynced",   tip);
 				SetTooltip(ctx, g_barWidget, "TzBtnDesynced", tip);
 			}
@@ -1085,6 +1141,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 			g_modalActuallyOpened = false;
 			g_lastModeRendered    = -1;
 			g_lastToggleState     = -1;
+			g_lastRenderedSlot    = -1;
 			for (int i = 0; i < kSlotsPerView; ++i) g_slotActiveState[i] = -1;
 			g_modalDirty.store(true, std::memory_order_release);
 		} else {
@@ -1100,9 +1157,6 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 					BindClick(ctx, g_modalWidget, "TabCalActBtn",  "ModeCal");
 					BindClick(ctx, g_modalWidget, "TabFindBtn",    "ModeFind");
 					BindClick(ctx, g_modalWidget, "TabFindActBtn", "ModeFind");
-					BindClick(ctx, g_modalWidget, "PrevDayBtn",    "PrevDay");
-					BindClick(ctx, g_modalWidget, "TodayBtn",      "Today");
-					BindClick(ctx, g_modalWidget, "NextDayBtn",    "NextDay");
 					BindClick(ctx, g_modalWidget, "BtnViewPm",     "ToggleHalf");
 					BindClick(ctx, g_modalWidget, "BtnViewAm",     "ToggleHalf");
 					BindClick(ctx, g_modalWidget, "BtnNextPage",   "ToggleHalf");
@@ -1153,12 +1207,11 @@ void HandleAction(const char* cmd) noexcept {
 
 	if (std::strcmp(cmd, "OpenModal") == 0) {
 		TzEngine::RefreshZonesFromLiveConfig();
-		// Auto-select AM/PM matching current virtual clock
+		// Auto-select AM/PM matching current real time
 		std::tm t{};
-		if (ToLocalTm(TzEngine::VirtualUnixTime(), &t)) {
+		if (ToLocalTm(TzEngine::RealUnixTime(), &t)) {
 			g_halfDay = (t.tm_hour >= 12) ? 1 : 0;
 		}
-		g_dayOffset = 0;
 		g_modalWantOpen.store(true, std::memory_order_release);
 		g_modalDirty.store(true, std::memory_order_release);
 		RequestUiSync();
@@ -1170,12 +1223,11 @@ void HandleAction(const char* cmd) noexcept {
 		return;
 	}
 	if (std::strcmp(cmd, "Resync") == 0) {
-		TzEngine::g_eng.timeOffsetSeconds.store(0, std::memory_order_release);
+		TzEngine::ClearCustomZones();
 		SaveConfig(g_ctx);
-		g_dayOffset = 0;
 		std::tm t{};
 		if (ToLocalTm(TzEngine::RealUnixTime(), &t)) g_halfDay = (t.tm_hour >= 12) ? 1 : 0;
-		g_footerMessage = "Resynced to native system time! Active TZ: " + ZoneNameForTimestamp(TzEngine::RealUnixTime());
+		g_footerMessage = "Resynced to native schedule! Active TZ: " + NativeZoneNameForTimestamp(TzEngine::RealUnixTime());
 		g_modalDirty.store(true, std::memory_order_release);
 		RequestUiSync();
 		return;
@@ -1192,26 +1244,6 @@ void HandleAction(const char* cmd) noexcept {
 		RequestUiSync();
 		return;
 	}
-	if (std::strcmp(cmd, "PrevDay") == 0) {
-		g_dayOffset -= 1;
-		g_modalDirty.store(true, std::memory_order_release);
-		RequestUiSync();
-		return;
-	}
-	if (std::strcmp(cmd, "Today") == 0) {
-		g_dayOffset = 0;
-		std::tm t{};
-		if (ToLocalTm(TzEngine::VirtualUnixTime(), &t)) g_halfDay = (t.tm_hour >= 12) ? 1 : 0;
-		g_modalDirty.store(true, std::memory_order_release);
-		RequestUiSync();
-		return;
-	}
-	if (std::strcmp(cmd, "NextDay") == 0) {
-		g_dayOffset += 1;
-		g_modalDirty.store(true, std::memory_order_release);
-		RequestUiSync();
-		return;
-	}
 	if (std::strcmp(cmd, "ToggleHalf") == 0) {
 		if (g_modalMode == 0) {
 			g_halfDay = 1 - g_halfDay;
@@ -1224,32 +1256,28 @@ void HandleAction(const char* cmd) noexcept {
 		return;
 	}
 	if (std::strncmp(cmd, "Pick", 4) == 0) {
+		if (g_modalMode != 1) return; // Today's Zones tab is strictly read-only
 		const int idx = std::atoi(cmd + 4);
 		if (idx < 0 || idx >= kSlotsPerView) return;
 
+		const int zIdx = g_slotZoneIndices[idx];
+		if (zIdx < 0 || zIdx >= static_cast<int>(TzEngine::g_eng.zones.size())) return;
+
 		const int64_t realNow = TzEngine::RealUnixTime();
-		if (g_modalMode == 0) {
-			const int64_t targetSlot = g_slotTimestamps[idx];
-			if (targetSlot < 0) return;
-			// Set virtual clock directly to the START of the chosen TZ slot (full duration remaining)
-			const int64_t slotStart = TzEngine::FloorToSlot(targetSlot);
-			const int64_t newOffset = slotStart - realNow;
-			TzEngine::g_eng.timeOffsetSeconds.store(newOffset, std::memory_order_release);
-			SaveConfig(g_ctx);
-			g_footerMessage = "Clock set to start of " + FormatSlotHHMM(slotStart) + " — " +
-				ZoneNameForTimestamp(slotStart) + " (full " + std::to_string(TzEngine::g_eng.slotDurationMinutes) + "m, ticking forward).";
+		const auto& z = TzEngine::g_eng.zones[static_cast<size_t>(zIdx)];
+		const bool added = TzEngine::ToggleZoneSelection(z.id, realNow);
+		SaveConfig(g_ctx);
+
+		const auto snap = TzEngine::GetCustomRotationSnapshot(realNow);
+		if (!snap.active) {
+			g_footerMessage = "All custom zones cleared — synced back to native schedule.";
+		} else if (snap.count == 1) {
+			g_footerMessage = std::string(added ? "Selected " : "Removed ") + z.displayName +
+				"  —  Locked to " + TzEngine::DisplayNameForZoneId(snap.activeId) + " (1 zone).";
 		} else {
-			const int zIdx = g_slotZoneIndices[idx];
-			if (zIdx < 0 || zIdx >= static_cast<int>(TzEngine::g_eng.zones.size())) return;
-			const int64_t nextSlot = TzEngine::FindNextSlotForZone(zIdx, realNow);
-			if (nextSlot >= 0) {
-				const int64_t slotStart = TzEngine::FloorToSlot(nextSlot);
-				const int64_t newOffset = slotStart - realNow;
-				TzEngine::g_eng.timeOffsetSeconds.store(newOffset, std::memory_order_release);
-				SaveConfig(g_ctx);
-				g_footerMessage = "Clock set to start of " + TzEngine::g_eng.zones[static_cast<size_t>(zIdx)].displayName +
-					" (" + FormatDateTime(slotStart) + ", full " + std::to_string(TzEngine::g_eng.slotDurationMinutes) + "m).";
-			}
+			g_footerMessage = std::string(added ? "Added " : "Removed ") + z.displayName +
+				"  —  " + std::to_string(snap.count) + " zones rotating every " +
+				std::to_string(TzEngine::g_eng.slotDurationMinutes) + "m on :00 / :30.";
 		}
 		g_modalDirty.store(true, std::memory_order_release);
 		RequestUiSync();
@@ -1336,11 +1364,11 @@ void __cdecl OnFrame(const D2RL::PluginContext*, const D2RL::Overlay::Frame*, vo
 	if (secTicked) g_lastClockSec = nowSec;
 
 	const bool modalOpen = g_modalWantOpen.load(std::memory_order_acquire);
-	const bool inGameDesynced = g_inGame.load(std::memory_order_acquire) &&
-	                            TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
-	                            TzEngine::g_eng.timeOffsetSeconds.load(std::memory_order_acquire) != 0;
+	const bool inGameCustom = g_inGame.load(std::memory_order_acquire) &&
+	                          TzEngine::g_eng.isSinglePlayer.load(std::memory_order_acquire) &&
+	                          TzEngine::IsCustomMode();
 	const uint64_t step = modalOpen ? 10 : 15;
-	if (((modalOpen || inGameDesynced) && secTicked) || f >= g_lastSyncFrame + step) {
+	if (((modalOpen || inGameCustom) && secTicked) || f >= g_lastSyncFrame + step) {
 		g_lastSyncFrame = f;
 		RequestUiSync();
 	}
@@ -1481,7 +1509,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		g_input->registerKeyListener(context, &keyReg, &g_keyLsn);
 	}
 
-	D2RL::LogInfo(context, "Terror Zone Manager v1.3.2 loaded.");
+	D2RL::LogInfo(context, "Terror Zone Manager v2.0.2 loaded.");
 	return true;
 }
 

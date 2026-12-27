@@ -1,17 +1,17 @@
 # Terror Zone Manager (`terror-zone-manager`)
 
-A native [D2RLoader](https://d2rloader.net) plugin for **Diablo II: Resurrected** Single Player that gives you an independent Terror Zone clock and daily calendar — without ever changing your operating system clock or touching `.d2s` save file timestamps.
+A native [D2RLoader](https://d2rloader.net) plugin for **Diablo II: Resurrected** Single Player that provides a read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation — without ever changing your operating system clock or touching `.d2s` save file timestamps.
 
 ## Features
 
-- **Independent Ticking TZ Clock**: Desync your Single Player Terror Zone clock to any time slot and let it tick forward naturally every 30 minutes (or resync back to native system time with one click).
-- **Safe & Non-Intrusive**: Wraps Single Player Terror Zone routines (`GameDesecrateZone` and `ConfigGet`) via `MutationService::stageFunctionWrap` with duplicate mid-game re-apply suppression — your OS clock, `.d2s` save timestamps, and Multiplayer / TCP/IP remain completely untouched.
+- **Read-Only `TODAY'S ZONES` View**: Browse today's native Single Player Terror Zone schedule in 30-minute intervals (`AM` / `PM` toggle) with a `[NOW]` indicator and override notice whenever custom zones are active.
+- **Multi-Zone `SELECT ZONES` Rotation**: Pick 1 or more of D2R's 34 Terror Zones in the order you want (`#1`, `#2`, `#3`, ...). Selected zones rotate automatically in-game every 30 minutes on real `:00` / `:30` boundaries (or lock permanently to a single zone when 1 is selected).
+- **One-Click `RESYNC TIME`**: Instantly clear your custom zone list and return to D2R's native Single Player schedule.
+- **Safe & Non-Intrusive**: Wraps Single Player `GameDesecrateZone` via `MutationService::stageFunctionWrap` — your OS clock, `.d2s` save timestamps, and Multiplayer / TCP/IP remain completely untouched.
 - **Native D2R UI**:
-  - **Character Select `TZ` Button**: Left-aligned under **PLAY**, featuring a hammered antique-gold bezel matching Blizzard's native buttons — dark obsidian/gold when **Synced**, glowing Terror Zone amethyst purple when **Desynced**, with a live hover tooltip.
-  - **In-Game Top-Right `TZ:` Clock**: Displays `TZ: hh:mm AM/PM` directly above D2R's native top-right clock (matching its exact Exocet font, size, and gold color) whenever your TZ clock is desynced, and automatically hides when synced back to system time.
-  - **Daily Calendar View**: Browse any day (`< PREV DAY`, `TODAY`, `NEXT DAY >`, `AM` / `PM` toggle) in 30-minute intervals; click any slot to jump your independent clock to the exact start of that Terror Zone.
-  - **Find Zone View**: Jump straight to the next active slot for any of D2R's 34 Terror Zones.
-  - **Persistent Config**: Your offset is saved in `d2rloader/config/terror-zone-manager.toml` across restarts until you click **RESYNC TIME**.
+  - **Character Select `TZ` Button**: Left-aligned under **PLAY**, featuring a hammered antique-gold bezel matching Blizzard's native buttons — dark obsidian/gold when **Synced**, glowing Terror Zone amethyst purple when **Custom Rotation / Lock** is active, with a live hover tooltip.
+  - **In-Game Top-Right TZ HUD**: Displays `TZ Locked: <Zone>` (1 zone selected) or `TZ Next: <NextZone>` (2+ zones selected) directly above D2R's native top-right clock (matching its exact Exocet font, size, and gold color), and automatically hides when synced.
+  - **Persistent Config**: Your selected zones and rotation anchor are saved in `d2rloader/config/terror-zone-manager.toml` across restarts until you click **RESYNC TIME** or deselect all zones.
   - **Quick New Game Compatible**: Works seamlessly with Quick Rejoin (`F1`).
 
 ## Installing
