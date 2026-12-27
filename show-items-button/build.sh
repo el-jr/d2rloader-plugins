@@ -23,6 +23,10 @@ CXX="${MINGW:+$MINGW/}x86_64-w64-mingw32-clang++"
 
 mkdir -p "$ROOT/build"
 
+if [[ ! -f "$ROOT/src/embedded_sprites.h" || "$ROOT/tools/gen_assets.py" -nt "$ROOT/src/embedded_sprites.h" ]]; then
+  python3 "$ROOT/tools/gen_assets.py"
+fi
+
 "$WINDRES" \
   -I"$SDK/include" \
   "$ROOT/src/show_items_button.rc" \

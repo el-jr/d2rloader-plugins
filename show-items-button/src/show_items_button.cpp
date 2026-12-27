@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -19,7 +20,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "show-items-button",
 	.name        = "Show Items HUD Button",
-	.version     = "2.0.3",
+	.version     = "2.1.1",
 	.author      = "Juni",
 	.description = "Replaces the HUD Party button with an interactive Show Items toggle indicator.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -39,17 +40,24 @@ static constexpr char kDefaultConfigToml[] =
 	"# Set false to disable the HUD button without removing the plugin.\n"
 	"enabled = true\n"
 	"\n"
-	"# Button offset relative to bottom-center of the screen (default replaces HUD Party slot).\n"
-	"x = -384\n"
-	"y = -87\n"
+	"# Optional fine-tuning offset (in HD UI pixels) on top of automatic docking\n"
+	"# onto the native HUD Party button slot.\n"
+	"offset_x = 0\n"
+	"offset_y = 0\n"
 	"\n"
 	"# Key tapped when clicking the button to toggle D2R's Show Items.\n"
 	"# Examples: \"LAlt\", \"RAlt\", \"Space\", \"Tab\", \"Z\", \"F5\", or a hex VK code like \"0xA4\".\n"
 	"toggle_key = \"LAlt\"\n";
 
+// Exact native MiniMenuParty slot inside hudpanelhd.json:
+// HUDPanel (-1454, -412) + MiniMenu (716, 330) + MiniMenuParty (352, -6) = (-386, -88)
+constexpr int kFallbackX   = -386;
+constexpr int kFallbackY   = -88;
+constexpr int kButtonSize  = 72;
+
 bool        g_cfgEnabled   = true;
-int         g_cfgX         = -384;
-int         g_cfgY         = -87;
+int         g_cfgOffsetX   = 0;
+int         g_cfgOffsetY   = 0;
 UINT        g_cfgToggleVk  = VK_LMENU;
 std::string g_cfgToggleKey = "LAlt";
 std::string g_panelLayoutJson;
@@ -103,10 +111,10 @@ static void LoadPluginConfig(const D2RL::PluginContext* ctx) noexcept {
 		while (*val == ' ' || *val == '\t') ++val;
 		if (std::strcmp(line, "enabled") == 0) {
 			g_cfgEnabled = (std::strncmp(val, "true", 4) == 0);
-		} else if (std::strcmp(line, "x") == 0) {
-			g_cfgX = static_cast<int>(std::strtol(val, nullptr, 10));
-		} else if (std::strcmp(line, "y") == 0) {
-			g_cfgY = static_cast<int>(std::strtol(val, nullptr, 10));
+		} else if (std::strcmp(line, "offset_x") == 0) {
+			g_cfgOffsetX = static_cast<int>(std::strtol(val, nullptr, 10));
+		} else if (std::strcmp(line, "offset_y") == 0) {
+			g_cfgOffsetY = static_cast<int>(std::strtol(val, nullptr, 10));
 		} else if (std::strcmp(line, "toggle_key") == 0) {
 			std::string raw(val);
 			if (auto hash = raw.find('#'); hash != std::string::npos) raw.resize(hash);
@@ -114,49 +122,59 @@ static void LoadPluginConfig(const D2RL::PluginContext* ctx) noexcept {
 			g_cfgToggleKey = raw;
 		}
 	}
-	D2RL::LogInfoF(ctx, "Show Items HUD Button config: enabled=%s, x=%d, y=%d, toggle_vk=0x%02X.",
-		g_cfgEnabled ? "true" : "false", g_cfgX, g_cfgY, g_cfgToggleVk);
+	D2RL::LogInfoF(ctx, "Show Items HUD Button config: enabled=%s, offset=(%d,%d), toggle_vk=0x%02X.",
+		g_cfgEnabled ? "true" : "false", g_cfgOffsetX, g_cfgOffsetY, g_cfgToggleVk);
 }
 
 static std::string BuildPanelLayoutJson(int x, int y) {
-	char buf[2048] {};
+	char buf[2400] {};
 	std::snprintf(buf, sizeof(buf),
 		"{\n"
 		"  \"type\": \"Panel\",\n"
 		"  \"name\": \"show-items-button/ShowItemsButton\",\n"
 		"  \"fields\": {\n"
-		"    \"priority\": 9500,\n"
+		"    \"priority\": 101,\n"
 		"    \"anchor\": { \"x\": 0.5, \"y\": 1.0 },\n"
 		"    \"rect\": { \"x\": 0, \"y\": 0, \"width\": 0, \"height\": 0 }\n"
 		"  },\n"
 		"  \"children\": [\n"
 		"    {\n"
+		"      \"type\": \"RectangleWidget\",\n"
+		"      \"name\": \"OriginProbe\",\n"
+		"      \"fields\": {\n"
+		"        \"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 100 },\n"
+		"        \"color\": [0.0, 0.0, 0.0, 0.0]\n"
+		"      }\n"
+		"    },\n"
+		"    {\n"
 		"      \"type\": \"ButtonWidget\",\n"
 		"      \"name\": \"BtnOn\",\n"
 		"      \"fields\": {\n"
-		"        \"rect\": { \"x\": %d, \"y\": %d, \"width\": 67, \"height\": 65 },\n"
+		"        \"rect\": { \"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d },\n"
 		"        \"filename\": \"d2rloader/show-items-button/eye-on\",\n"
 		"        \"normalFrame\": 0,\n"
 		"        \"hoveredFrame\": 1,\n"
 		"        \"pressedFrame\": 2,\n"
-		"        \"disabledFrame\": 3\n"
+		"        \"disabledFrame\": 3,\n"
+		"        \"sound\": \"cursor_select\"\n"
 		"      }\n"
 		"    },\n"
 		"    {\n"
 		"      \"type\": \"ButtonWidget\",\n"
 		"      \"name\": \"BtnOff\",\n"
 		"      \"fields\": {\n"
-		"        \"rect\": { \"x\": %d, \"y\": %d, \"width\": 67, \"height\": 65 },\n"
+		"        \"rect\": { \"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d },\n"
 		"        \"filename\": \"d2rloader/show-items-button/eye-off\",\n"
 		"        \"normalFrame\": 0,\n"
 		"        \"hoveredFrame\": 1,\n"
 		"        \"pressedFrame\": 2,\n"
-		"        \"disabledFrame\": 3\n"
+		"        \"disabledFrame\": 3,\n"
+		"        \"sound\": \"cursor_select\"\n"
 		"      }\n"
 		"    }\n"
 		"  ]\n"
 		"}\n",
-		x, y, x, y);
+		x, y, kButtonSize, kButtonSize, x, y, kButtonSize, kButtonSize);
 	return std::string(buf);
 }
 
@@ -171,10 +189,12 @@ const D2RL::OverlayService*     g_overlay   = nullptr;
 D2RL::Panels::RegistrationHandle g_panelHandle = D2RL::Panels::InvalidHandle;
 
 D2RL::Widgets::WidgetHandle g_ourPanel       = D2RL::Widgets::InvalidHandle;
+D2RL::Widgets::WidgetHandle g_originProbe    = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_btnOn          = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_btnOff         = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_showItemsPanel = D2RL::Widgets::InvalidHandle;
 D2RL::Widgets::WidgetHandle g_hudPanel       = D2RL::Widgets::InvalidHandle;
+D2RL::Widgets::WidgetHandle g_partyBtn       = D2RL::Widgets::InvalidHandle;
 
 std::atomic<bool> g_inGame { false };
 std::atomic<bool> g_stopping { false };
@@ -190,16 +210,24 @@ uint64_t         g_lastSyncFrame  = 0;
 
 int       g_lastShowState  = -1;
 int       g_lastHudVisible = -1;
+int       g_dockX          = kFallbackX;
+int       g_dockY          = kFallbackY;
+int       g_lastDockX      = -99999;
+int       g_lastDockY      = -99999;
 ULONGLONG g_lastClickTick  = 0;
 
 static void ClearCachedHandles() noexcept {
 	g_ourPanel       = D2RL::Widgets::InvalidHandle;
+	g_originProbe    = D2RL::Widgets::InvalidHandle;
 	g_btnOn          = D2RL::Widgets::InvalidHandle;
 	g_btnOff         = D2RL::Widgets::InvalidHandle;
 	g_showItemsPanel = D2RL::Widgets::InvalidHandle;
 	g_hudPanel       = D2RL::Widgets::InvalidHandle;
+	g_partyBtn       = D2RL::Widgets::InvalidHandle;
 	g_lastShowState  = -1;
 	g_lastHudVisible = -1;
+	g_lastDockX      = -99999;
+	g_lastDockY      = -99999;
 }
 
 static void SendKeyEvent(bool keyUp) noexcept {
@@ -223,6 +251,9 @@ static void ResolveButtonHandles(const D2RL::PluginContext* ctx) noexcept {
 	}
 	const bool hasEventMsg = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd);
 	const bool hasTooltip  = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetTooltipTextFieldEnd);
+	if (g_originProbe == D2RL::Widgets::InvalidHandle) {
+		g_widgets->findWidget(ctx, g_ourPanel, "OriginProbe", &g_originProbe);
+	}
 	if (g_btnOn == D2RL::Widgets::InvalidHandle) {
 		g_widgets->findWidget(ctx, g_ourPanel, "BtnOn", &g_btnOn);
 		if (g_btnOn != D2RL::Widgets::InvalidHandle) {
@@ -302,6 +333,35 @@ static void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 		}
 	}
 
+	// Auto-dock onto live MiniMenuParty slot inside HudPanel and hide native Party button underneath
+	if (g_hudPanel != D2RL::Widgets::InvalidHandle) {
+		if (g_partyBtn == D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::WidgetHandle miniMenu = D2RL::Widgets::InvalidHandle;
+			if (g_widgets->findWidget(ctx, g_hudPanel, "MiniMenu", &miniMenu) == D2RL::Widgets::Result::Success &&
+			    miniMenu != D2RL::Widgets::InvalidHandle) {
+				g_widgets->findWidget(ctx, miniMenu, "MiniMenuParty", &g_partyBtn);
+			}
+			if (g_partyBtn == D2RL::Widgets::InvalidHandle) {
+				g_widgets->findWidget(ctx, g_hudPanel, "MiniMenuParty", &g_partyBtn);
+			}
+		}
+		if (g_partyBtn != D2RL::Widgets::InvalidHandle) {
+			g_widgets->setWidgetVisible(ctx, g_partyBtn, false);
+			if (g_originProbe != D2RL::Widgets::InvalidHandle &&
+			    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetScreenRectFieldEnd)) {
+				D2RL::Widgets::ScreenRect partyRect {};
+				D2RL::Widgets::ScreenRect probeRect {};
+				if (g_widgets->getWidgetScreenRect(ctx, g_partyBtn, &partyRect) == D2RL::Widgets::Result::Success &&
+				    g_widgets->getWidgetScreenRect(ctx, g_originProbe, &probeRect) == D2RL::Widgets::Result::Success &&
+				    probeRect.width > 1.0f) {
+					const float scale = probeRect.width / 100.0f;
+					g_dockX = static_cast<int>(std::lround((partyRect.x - probeRect.x) / scale)) + g_cfgOffsetX;
+					g_dockY = static_cast<int>(std::lround((partyRect.y - probeRect.y) / scale)) + g_cfgOffsetY;
+				}
+			}
+		}
+	}
+
 	bool showItemsOn = false;
 	if (g_showItemsPanel == D2RL::Widgets::InvalidHandle) {
 		g_widgets->findPanel(ctx, "ShowItemsPanel", &g_showItemsPanel);
@@ -316,14 +376,16 @@ static void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 
 	const int curShow = showItemsOn ? 1 : 0;
 	const int curHud  = hudVisible ? 1 : 0;
-	if (curShow != g_lastShowState || curHud != g_lastHudVisible) {
+	if (curShow != g_lastShowState || curHud != g_lastHudVisible || g_dockX != g_lastDockX || g_dockY != g_lastDockY) {
 		g_lastShowState  = curShow;
 		g_lastHudVisible = curHud;
+		g_lastDockX      = g_dockX;
+		g_lastDockY      = g_dockY;
 		const bool showOn  = hudVisible && showItemsOn;
 		const bool showOff = hudVisible && !showItemsOn;
 		const bool hasRect = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetRectFieldEnd);
 		const bool hasTip  = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetTooltipTextFieldEnd);
-		const D2RL::Widgets::Rect activeRect { g_cfgX, g_cfgY, 67, 65 };
+		const D2RL::Widgets::Rect activeRect { g_dockX, g_dockY, kButtonSize, kButtonSize };
 		const D2RL::Widgets::Rect hiddenRect { -9999, -9999, 0, 0 };
 		const char* tip = showItemsOn ? "Show Items: ON (Click to Hide)" : "Show Items: OFF (Click to Show)";
 		if (g_btnOn != D2RL::Widgets::InvalidHandle) {
@@ -491,7 +553,9 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	}
 
 	LoadPluginConfig(context);
-	g_panelLayoutJson = BuildPanelLayoutJson(g_cfgX, g_cfgY);
+	g_dockX = kFallbackX + g_cfgOffsetX;
+	g_dockY = kFallbackY + g_cfgOffsetY;
+	g_panelLayoutJson = BuildPanelLayoutJson(g_dockX, g_dockY);
 
 	if (!RegisterStaticResource(context, "data/hd/global/ui/d2rloader/show-items-button/eye-on.sprite", kEyeOnSprite, sizeof(kEyeOnSprite)) ||
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/show-items-button/eye-on.lowend.sprite", kEyeOnLowendSprite, sizeof(kEyeOnLowendSprite)) ||

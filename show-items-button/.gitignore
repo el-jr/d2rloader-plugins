@@ -1,6 +1,7 @@
 # Build outputs & local config
 build/
 build.local.env
+src/embedded_sprites.h
 *.dll
 *.res
 *.o
