@@ -30,7 +30,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.0.3",
+	.version     = "2.1.2",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -404,36 +404,6 @@ std::string BuildModalLayoutJson() {
           }
         },
         {
-          "type": "NineTileImageWidget",
-          "name": "StatusBg",
-          "fields": {
-            "rect": { "x": 76, "y": 140, "width": 1666, "height": 112 },
-            "filename": "PANEL/TooltipBorder/TooltipBorder",
-            "backgroundColor": [0.02, 0.02, 0.03, 0.72],
-            "tileScale": 1.0
-          }
-        },
-        {
-          "type": "NineTileImageWidget",
-          "name": "LeftListWell",
-          "fields": {
-            "rect": { "x": 76, "y": 356, "width": 816, "height": 578 },
-            "filename": "PANEL/TooltipBorder/TooltipBorder",
-            "backgroundColor": [0.02, 0.02, 0.03, 0.62],
-            "tileScale": 1.0
-          }
-        },
-        {
-          "type": "NineTileImageWidget",
-          "name": "RightListWell",
-          "fields": {
-            "rect": { "x": 926, "y": 356, "width": 816, "height": 578 },
-            "filename": "PANEL/TooltipBorder/TooltipBorder",
-            "backgroundColor": [0.02, 0.02, 0.03, 0.62],
-            "tileScale": 1.0
-          }
-        },
-        {
           "type": "TextBoxWidget",
           "name": "StatusSynced",
           "fields": {
@@ -497,11 +467,11 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabFindBtn",
           "fields": {
-            "rect": { "x": 76, "y": 264, "width": 300, "height": 50 },
+            "rect": { "x": 76, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "SELECT ZONES",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
           }
@@ -510,11 +480,11 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabFindActBtn",
           "fields": {
-            "rect": { "x": 76, "y": 264, "width": 300, "height": 50 },
+            "rect": { "x": 76, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "SELECT ZONES",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
           }
@@ -523,11 +493,11 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabCalBtn",
           "fields": {
-            "rect": { "x": 392, "y": 264, "width": 300, "height": 50 },
+            "rect": { "x": 392, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "TODAY'S ZONES",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
           }
@@ -536,11 +506,11 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabCalActBtn",
           "fields": {
-            "rect": { "x": 392, "y": 264, "width": 300, "height": 50 },
+            "rect": { "x": 392, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "TODAY'S ZONES",
-            "text/style": { "fontFace": "Formal", "pointSize": 23, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
           }
@@ -549,10 +519,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewPm",
           "fields": {
-            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
+            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "filename": "d2rloader/terror-zone-manager/tab-btn-next",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "PM (12-23) >",
+            "textString": "PM (12-23)     ",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -562,10 +532,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewAm",
           "fields": {
-            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
+            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "filename": "d2rloader/terror-zone-manager/tab-btn-prev",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "< AM (00-11)",
+            "textString": "     AM (00-11)",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -575,10 +545,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnNextPage",
           "fields": {
-            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
+            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "filename": "d2rloader/terror-zone-manager/tab-btn-next",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "NEXT PAGE >",
+            "textString": "NEXT PAGE     ",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -588,10 +558,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnPrevPage",
           "fields": {
-            "rect": { "x": 1442, "y": 264, "width": 300, "height": 50 },
-            "filename": "d2rloader/terror-zone-manager/tab-btn-active",
+            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "filename": "d2rloader/terror-zone-manager/tab-btn-prev",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "< PREV PAGE",
+            "textString": "     PREV PAGE",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -601,7 +571,7 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "SubHeaderText",
           "fields": {
-            "rect": { "x": 76, "y": 318, "width": 1666, "height": 34 },
+            "rect": { "x": 76, "y": 330, "width": 1666, "height": 34 },
             "text": "",
             "style": {
               "fontFace": "Formal",
@@ -622,7 +592,7 @@ std::string BuildModalLayoutJson() {
 		int col = i / 12;
 		int row = i % 12;
 		int x = (col == 0) ? 89 : 939;
-		int y = 368 + row * 46;
+		int y = 378 + row * 46;
 
 		std::snprintf(buf, sizeof(buf),
 			"        {\n"
@@ -684,7 +654,7 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "FooterText",
           "fields": {
-            "rect": { "x": 76, "y": 942, "width": 1666, "height": 38 },
+            "rect": { "x": 76, "y": 948, "width": 1666, "height": 38 },
             "text": "",
             "style": {
               "fontFace": "Formal",

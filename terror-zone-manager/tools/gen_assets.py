@@ -10,11 +10,15 @@ import struct
 import sys
 import zlib
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance
 
 TOOLS_DIR = Path(__file__).resolve().parent
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+UI_LIB = Path("/home/juni/d2r_mod_manager/ui_ref_library")
+for _p in (str(TOOLS_DIR), str(UI_LIB)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import d2r_ui_kit as kit  # noqa: E402
 
 from art_gen import (  # noqa: E402
     find_serif_font,
@@ -24,7 +28,6 @@ from art_gen import (  # noqa: E402
     make_tab_button_strip,
     make_tz_button_strip,
 )
-from modal_native_bg import make_native_modal_bg  # noqa: E402
 
 ROOT = TOOLS_DIR.parent
 MPQ_SRC = ROOT / "mpq_src"
@@ -469,6 +472,167 @@ def make_sleek_row_strip(active: bool, w: int = 790, h: int = 44) -> Image.Image
     return strip
 
 
+def _mirror_tile(tex: Image.Image, w: int, h: int) -> Image.Image:
+    """Seamlessly fill (w, h) using a 2x2 mirrored tile of tex so no seams appear."""
+    t00 = tex.convert("RGBA")
+    tw, th = t00.size
+    t10 = t00.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    t01 = t00.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    t11 = t10.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    quad = Image.new("RGBA", (tw * 2, th * 2))
+    quad.paste(t00, (0, 0))
+    quad.paste(t10, (tw, 0))
+    quad.paste(t01, (0, th))
+    quad.paste(t11, (tw, th))
+    out = Image.new("RGBA", (w, h))
+    qw, qh = quad.size
+    for y in range(0, h, qh):
+        for x in range(0, w, qw):
+            out.paste(quad, (x, y))
+    return out
+
+
+def make_tz_modal_bg_v21() -> Image.Image:
+    """Build 1848x1060 (1818x1030 + 15px shadow) Terror Zone Manager modal with:
+      - Native diamond-braid outer frame + stone header (d2r_ui_kit)
+      - User's matte-obsidian textured stone background (tools/ref_textures/modal_bg_texture.jpg)
+      - Inner frontend_portraitframe.png 9-sliced inside the body
+      - Top status banner bordered with panel/party/partygroupborder_1slot.png
+      - Left & right zone list boxes bordered with panel/party/partygroupborder_7slots.png"""
+    modal_bg = kit.build_modal_panel(1818, 1030, header_h=84, border=40, body_style="obsidian", shadow=15)
+
+    # 5. Replace interior body background with user's matte-obsidian stone texture
+    bg_tex = Image.open(TOOLS_DIR / "ref_textures" / "modal_bg_texture.jpg")
+    body_fill = _mirror_tile(bg_tex, 1738, 866)
+    modal_bg.paste(body_fill, (15 + 40, 15 + 124))
+
+    # 1. Composite frontend_portraitframe.png inside the modal body (below header gold rule)
+    pframe_src = kit.load_native("frontend/hd/final/frontend_portraitframe")
+    pframe = kit.nine_slice(pframe_src, 1738, 866, l=36, t=36, r=36, b=36, mode="stretch")
+    modal_bg.alpha_composite(pframe, (15 + 40, 15 + 124))
+
+    # 2a. Top status banner (x=76, y=140, 1666x112) with partygroupborder_1slot
+    pg1_src = kit.load_native("panel/party/partygroupborder_1slot")
+    status_border = kit.nine_slice(pg1_src, 1666, 112, l=14, t=14, r=14, b=14, mode="stretch")
+    status_fill = Image.new("RGBA", (1654, 100), (6, 7, 10, 115))
+    modal_bg.alpha_composite(status_fill, (15 + 82, 15 + 146))
+    modal_bg.alpha_composite(status_border, (15 + 76, 15 + 140))
+
+    # 2b. Left & Right zone list wells (816x578 at x=76 & x=926, y=366) with partygroupborder_7slots
+    pg7_src = kit.load_native("panel/party/partygroupborder_7slots")
+    list_border = kit.nine_slice(pg7_src, 816, 578, l=14, t=14, r=14, b=14, mode="stretch")
+    list_fill = Image.new("RGBA", (804, 566), (6, 7, 10, 105))
+    for lx in (76, 926):
+        modal_bg.alpha_composite(list_fill, (15 + lx + 6, 15 + 366 + 6))
+        modal_bg.alpha_composite(list_border, (15 + lx, 15 + 366))
+
+    return modal_bg
+
+
+def _load_duro_hand(pointing_left: bool, max_w: int = 56, max_h: int = 24) -> Image.Image:
+    """Extract a right-side-up horizontal gauntlet hand from panel/duroicon.png."""
+    src = kit.load_native("panel/duroicon")
+    half = src.width // 2
+    # Left half rotated -90° -> points LEFT right-side up; Right half rotated +90° -> points RIGHT right-side up
+    raw = src.crop((0, 0, half, src.height)) if pointing_left else src.crop((half, 0, src.width, src.height))
+    bbox = raw.getbbox()
+    if bbox:
+        raw = raw.crop(bbox)
+    hand = raw.rotate(-90 if pointing_left else 90, expand=True)
+    s = min(max_w / float(hand.width), max_h / float(hand.height))
+    hand = hand.resize((max(1, int(round(hand.width * s))), max(1, int(round(hand.height * s)))), Image.Resampling.LANCZOS)
+    return ImageEnhance.Contrast(ImageEnhance.Brightness(hand).enhance(1.52)).enhance(1.14)
+
+
+def make_buttonmain_strip(
+    w: int = 300,
+    h: int = 52,
+    active: bool = False,
+    hand_side: str | None = None,
+) -> Image.Image:
+    """Build a 4-frame (0=normal, 1=hovered, 2=pressed, 3=disabled) button from Blizzard's
+    frontend_buttonmain.png (521x183) with undistorted gold-diamond end posts.
+    Optional active amethyst tint and optional left/right panel/duroicon gauntlet hand."""
+    src = kit.load_native("frontend/hd/final/frontend_buttonmain")
+    scaled_w = max(1, int(round(src.width * (h / float(src.height)))))
+    scaled = src.resize((scaled_w, h), Image.Resampling.LANCZOS)
+    cap = max(22, int(round(scaled_w * 0.16)))
+    mid_w = max(1, w - cap * 2)
+    left_cap = scaled.crop((0, 0, cap, h))
+    right_cap = scaled.crop((scaled_w - cap, 0, scaled_w, h))
+    center = scaled.crop((cap, 0, scaled_w - cap, h)).resize((mid_w, h), Image.Resampling.LANCZOS)
+
+    base = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    base.paste(left_cap, (0, 0), left_cap)
+    base.paste(center, (cap, 0), center)
+    base.paste(right_cap, (cap + mid_w, 0), right_cap)
+
+    if active:
+        # Subtle royal amethyst inner glow tucked cleanly inside the inner gold bar
+        px = max(10, int(round(h * 0.19)))
+        py = max(7, int(round(h * 0.15)))
+        wash = Image.new("RGBA", (w - px * 2, h - py * 2), (112, 42, 168, 92))
+        base.alpha_composite(wash, (px, py))
+        d = ImageDraw.Draw(base)
+        d.rectangle((px, py, w - px - 1, h - py - 1), outline=(188, 126, 242, 125), width=1)
+
+    if hand_side in ("left", "right"):
+        hand = _load_duro_hand(pointing_left=(hand_side == "left"), max_w=64, max_h=28)
+        hx = 24 if hand_side == "left" else (w - 24 - hand.width)
+        hy = (h - hand.height) // 2
+        base.alpha_composite(hand, (hx, hy))
+
+    # Frame order matches TZ Manager ButtonWidget JSON: 0=normal, 1=hovered, 2=pressed, 3=disabled
+    f_norm = base
+    f_hov = ImageEnhance.Contrast(ImageEnhance.Brightness(base).enhance(1.24)).enhance(1.06)
+    f_press_raw = ImageEnhance.Brightness(base).enhance(0.76)
+    f_press = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    f_press.paste(f_press_raw.crop((0, 0, w, h - 2)), (0, 2))
+    f_dis = ImageEnhance.Brightness(ImageEnhance.Color(base).enhance(0.20)).enhance(0.55)
+
+    strip = Image.new("RGBA", (w * 4, h), (0, 0, 0, 0))
+    for i, fr in enumerate((f_norm, f_hov, f_press, f_dis)):
+        strip.paste(fr, (i * w, 0))
+    return strip
+
+
+def save_v21_modal_preview(
+    modal_bg: Image.Image,
+    tab_norm: Image.Image,
+    tab_act: Image.Image,
+    tab_next: Image.Image,
+    slot_norm: Image.Image,
+    slot_act: Image.Image,
+    out_path: Path,
+) -> None:
+    """Save a crisp 1:1 visual preview of the updated v2.1.0 Terror Zone Manager modal."""
+    canvas = Image.new("RGBA", (1920, 1220), (14, 16, 22, 255))
+    ox = (1920 - modal_bg.width) // 2
+    oy = 20
+    canvas.paste(modal_bg, (ox, oy), modal_bg)
+
+    cx, cy = ox + 15, oy + 15
+    canvas.alpha_composite(tab_act.crop((0, 0, 300, 72)), (cx + 76, cy + 256))
+    canvas.alpha_composite(tab_norm.crop((0, 0, 300, 72)), (cx + 392, cy + 256))
+    canvas.alpha_composite(tab_next.crop((0, 0, 340, 72)), (cx + 1402, cy + 256))
+
+    # Sample zone rows inside both wells
+    for col in (0, 1):
+        rx = 89 if col == 0 else 939
+        for row in range(12):
+            ry = 378 + row * 46
+            is_act = (col == 0 and row in (6, 8)) or (col == 1 and row in (9, 10))
+            fr = (slot_act if is_act else slot_norm).crop((0, 0, 790, 44))
+            canvas.alpha_composite(fr, (cx + rx, cy + ry))
+
+    # Bottom dual ModalButtons (Resync Time & Close)
+    mbtn = kit.load_native("panel/modals/modalbutton")
+    canvas.alpha_composite(mbtn, (cx + 351, cy + 1052))
+    canvas.alpha_composite(mbtn, (cx + 957, cy + 1052))
+
+    canvas.save(out_path)
+
+
 def main() -> None:
     BUILD.mkdir(parents=True, exist_ok=True)
     out_dir = MPQ_SRC / SPRITE_REL
@@ -483,15 +647,15 @@ def main() -> None:
         {"format": 1, "plugin": "terror-zone-manager", "tables": []},
     )
 
-    # 2. Generate crisp custom sprites (modal frame, wells & dividers use Blizzard's native D2R assets!)
+    # 2. Generate crisp custom sprites
     print("Generating 2.5D PBR TZ bar buttons (synced & desynced)...")
     btn_synced = make_tz_button_strip(desynced=False, seed=500)
     btn_desynced = make_tz_button_strip(desynced=True, seed=500)
     write_sprite_pair(btn_synced, out_dir / "tz-btn-synced", frame_count=4)
     write_sprite_pair(btn_desynced, out_dir / "tz-btn-desynced", frame_count=4)
 
-    print("Generating native Blizzard-textured modal-bg (1848x1060, 1:1 HD)...")
-    modal_bg = make_native_modal_bg(1818, 1030, shadow=15, border=40)
+    print("Generating v2.1.0 native Blizzard modal-bg (1848x1060, portraitframe + party borders + obsidian texture)...")
+    modal_bg = make_tz_modal_bg_v21()
     write_sprite_pair(modal_bg, out_dir / "modal-bg", frame_count=1)
 
     print("Generating sleek borderless list-row strips (790x44 x4) & read-only rows (790x44 x1)...")
@@ -502,14 +666,19 @@ def main() -> None:
     write_sprite_pair(slot_norm.crop((0, 0, 790, 44)), out_dir / "slot-ro", frame_count=1)
     write_sprite_pair(slot_act.crop((0, 0, 790, 44)), out_dir / "slot-ro-active", frame_count=1)
 
-    print("Generating gothic tab/nav buttons (tab-btn & tab-btn-active, 300x50 x4)...")
-    tab_norm = make_tab_button_strip(active=False, w=300, h=50, seed=2400)
-    tab_act = make_tab_button_strip(active=True, w=300, h=50, seed=2400)
+    print("Generating frontend_buttonmain tab/nav buttons (h=72) with duroicon gauntlet hands...")
+    tab_norm = make_buttonmain_strip(w=300, h=72, active=False, hand_side=None)
+    tab_act = make_buttonmain_strip(w=300, h=72, active=True, hand_side=None)
+    tab_next = make_buttonmain_strip(w=340, h=72, active=True, hand_side="right")
+    tab_prev = make_buttonmain_strip(w=340, h=72, active=True, hand_side="left")
     write_sprite_pair(tab_norm, out_dir / "tab-btn", frame_count=4)
     write_sprite_pair(tab_act, out_dir / "tab-btn-active", frame_count=4)
+    write_sprite_pair(tab_next, out_dir / "tab-btn-next", frame_count=4)
+    write_sprite_pair(tab_prev, out_dir / "tab-btn-prev", frame_count=4)
 
-    # 3. Save TZ button preview in build/
+    # 3. Save visual previews in build/
     save_tz_buttons_preview(btn_synced, btn_desynced, BUILD / "preview_tz_buttons.png")
+    save_v21_modal_preview(modal_bg, tab_norm, tab_act, tab_next, slot_norm, slot_act, BUILD / "preview_modal.png")
 
     # 4. Pack and verify MPQ v1 archive
     expected_sprites = {
@@ -520,8 +689,10 @@ def main() -> None:
         "slot-btn-active": ((790 * 4, 44), 4),
         "slot-ro":         ((790, 44), 1),
         "slot-ro-active":  ((790, 44), 1),
-        "tab-btn":         ((300 * 4, 50), 4),
-        "tab-btn-active":  ((300 * 4, 50), 4),
+        "tab-btn":         ((300 * 4, 72), 4),
+        "tab-btn-active":  ((300 * 4, 72), 4),
+        "tab-btn-next":    ((340 * 4, 72), 4),
+        "tab-btn-prev":    ((340 * 4, 72), 4),
     }
 
     out_mpq = BUILD / "d2rl-terror-zone-manager.mpq"
