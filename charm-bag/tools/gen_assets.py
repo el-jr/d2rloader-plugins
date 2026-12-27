@@ -406,7 +406,7 @@ def main() -> None:
                     "type": "ButtonWidget",
                     "name": "charm-bag/ChatGemOff",
                     "fields": {
-                        "rect": {"x": 516, "y": 580},
+                        "rect": {"x": 530, "y": 608, "scale": 0.79},
                         "filename": "lobby\\final\\chatgem",
                         "normalFrame": 0,
                         "hoveredFrame": 0,
@@ -418,7 +418,7 @@ def main() -> None:
                     "type": "ButtonWidget",
                     "name": "charm-bag/ChatGemOn",
                     "fields": {
-                        "rect": {"x": -9999, "y": -9999},
+                        "rect": {"x": -9999, "y": -9999, "scale": 0.79},
                         "filename": "lobby\\final\\chatgem",
                         "normalFrame": 1,
                         "hoveredFrame": 1,

@@ -1,6 +1,7 @@
 # Build outputs & local config
 build/
 build.local.env
+src/embedded_ui_kit.h
 *.dll
 *.res
 *.o

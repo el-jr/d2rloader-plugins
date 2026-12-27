@@ -1192,14 +1192,154 @@ def make_charmbag_interior(seed: int = 101) -> Image.Image:
         nsd.rectangle((nx0, ny0, nx1, ny1), outline=(146, 122, 74, 215), width=2)
         canvas = Image.alpha_composite(canvas, niche_shade)
 
-    # Painterly leather charm pouch relic centered inside the showcase
-    nw = nx1 - nx0
-    nh = ny1 - ny0
-    pouch_sz = int(min(nw, nh) * 0.86)
-    pouch = make_charm_pouch_relic(pouch_sz, seed=seed + 777)
-    px = nx0 + (nw - pouch_sz) // 2
-    py = ny0 + (nh - pouch_sz) // 2 + 4
-    canvas.alpha_composite(pouch, (px, py))
+    # Native D2R recessed equipment-slot box (9-sliced from hirelingpanel.png) + ~50% smaller, darker, gritty muted Charm Pouch
+    ref_box = Path(__file__).resolve().parent / "ref_textures" / "equip_slot_box.png"
+    ref_pouch = Path(__file__).resolve().parent / "ref_textures" / "charm_pouch_hd.png"
+    if ref_pouch.exists():
+        if ref_box.exists():
+            from PIL import ImageEnhance
+            bsrc = Image.open(ref_box).convert("RGBA")
+            box_sz = 456
+            b_c = 28
+            # Clean 9-slice preserving 1:1 mitered corners & worn antique-gold outer rim
+            slot_box = Image.new("RGBA", (box_sz, box_sz), (0, 0, 0, 255))
+            bw, bh = bsrc.size
+            mid = box_sz - b_c * 2
+            # Corners
+            slot_box.paste(bsrc.crop((0, 0, b_c, b_c)), (0, 0))
+            slot_box.paste(bsrc.crop((bw - b_c, 0, bw, b_c)), (box_sz - b_c, 0))
+            slot_box.paste(bsrc.crop((0, bh - b_c, b_c, bh)), (0, box_sz - b_c))
+            slot_box.paste(bsrc.crop((bw - b_c, bh - b_c, bw, bh)), (box_sz - b_c, box_sz - b_c))
+            # Edges
+            slot_box.paste(bsrc.crop((b_c, 0, bw - b_c, b_c)).resize((mid, b_c), Image.Resampling.LANCZOS), (b_c, 0))
+            slot_box.paste(bsrc.crop((b_c, bh - b_c, bw - b_c, bh)).resize((mid, b_c), Image.Resampling.LANCZOS), (b_c, box_sz - b_c))
+            slot_box.paste(bsrc.crop((0, b_c, b_c, bh - b_c)).resize((b_c, mid), Image.Resampling.LANCZOS), (0, b_c))
+            slot_box.paste(bsrc.crop((bw - b_c, b_c, bw, bh - b_c)).resize((b_c, mid), Image.Resampling.LANCZOS), (box_sz - b_c, b_c))
+            # Center recessed 1:1 native HD dark basalt stone from panel/inventory/background.png weapon/armor slots
+            ref_dark = Path(__file__).resolve().parent / "ref_textures" / "equip_slot_dark_stone.png"
+            if ref_dark.exists():
+                center_stone = Image.open(ref_dark).convert("RGBA").resize((mid, mid), Image.Resampling.LANCZOS)
+            else:
+                center_stone = bsrc.crop((b_c, b_c, bw - b_c, bh - b_c)).resize((mid, mid), Image.Resampling.LANCZOS)
+                center_stone = ImageEnhance.Brightness(center_stone).enhance(0.52)
+                center_stone = ImageEnhance.Contrast(center_stone).enhance(1.42)
+            slot_box.paste(center_stone, (b_c, b_c))
+            bx = (w - box_sz) // 2
+            by = 12 + (860 - box_sz) // 2
+            # Trim outer 4px old broken rim from slot_box so the tarnished partygroupborder_7slots sits flush with zero gap
+            inset = 4
+            trimmed_box = slot_box.crop((inset, inset, box_sz - inset, box_sz - inset))
+            canvas.alpha_composite(trimmed_box, (bx + inset, by + inset))
+            # Overlay darkened, tarnished continuous hammered-gold panel/party/partygroupborder_7slots
+            # flush against the mitered grey-stone inner border (zero gap!)
+            ref_pg7 = Path(__file__).resolve().parent / "ref_textures" / "partygroupborder_7slots.png"
+            if ref_pg7.exists():
+                pg7 = Image.open(ref_pg7).convert("RGBA")
+                pg7 = ImageEnhance.Color(pg7).enhance(0.68)
+                pg7 = ImageEnhance.Brightness(pg7).enhance(0.64)
+                pw, ph = pg7.size
+                gc = 14
+                g_out = Image.new("RGBA", (box_sz - inset * 2, box_sz - inset * 2), (0, 0, 0, 0))
+                gw, gh = g_out.size
+                gmid = gw - gc * 2
+                g_out.paste(pg7.crop((0, 0, gc, gc)), (0, 0))
+                g_out.paste(pg7.crop((pw - gc, 0, pw, gc)), (gw - gc, 0))
+                g_out.paste(pg7.crop((0, ph - gc, gc, ph)), (0, gh - gc))
+                g_out.paste(pg7.crop((pw - gc, ph - gc, pw, ph)), (gw - gc, gh - gc))
+                g_out.paste(pg7.crop((gc, 0, pw - gc, gc)).resize((gmid, gc), Image.Resampling.LANCZOS), (gc, 0))
+                g_out.paste(pg7.crop((gc, ph - gc, pw - gc, ph)).resize((gmid, gc), Image.Resampling.LANCZOS), (gc, gh - gc))
+                g_out.paste(pg7.crop((0, gc, gc, ph - gc)).resize((gc, gmid), Image.Resampling.LANCZOS), (0, gc))
+                g_out.paste(pg7.crop((pw - gc, gc, pw, ph - gc)).resize((gc, gmid), Image.Resampling.LANCZOS), (gw - gc, gc))
+                canvas.alpha_composite(g_out, (bx + inset, by + inset))
+
+        # ~50% smaller (396x396) pouch angled LEFT like all D2R gear, with selective material grading:
+        #   - Leather body: matched to D2R Hard Leather Armor warm oiled chestnut (R:G:B ~ 1.00 : 0.67 : 0.33), matte & smooth
+        #   - Peeking Grand Charm: preserved in its normal warm carved-wood D2R color
+        #   - Drawstring cord: cleaner, brighter, crisp freshly-replaced braided cord (zero grit)
+        from PIL import ImageEnhance
+        pouch_sz = 396
+        orig = (
+            Image.open(ref_pouch)
+            .convert("RGBA")
+            .transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            .resize((pouch_sz, pouch_sz), Image.Resampling.LANCZOS)
+        )
+        or_, og, ob, oa = orig.split()
+
+        # 1. Leather layer: strong matte highlight roll-off (kills glossy pleat shine) + D2R Hard Leather Armor tone
+        def _matte_ch(scale: float):
+            def _fn(v: int) -> int:
+                # Smooth matte shoulder starting at v=105 so bright specular pleats flatten naturally
+                m = v * 0.86 if v < 105 else (105 * 0.86) + (v - 105) * 0.22
+                return max(0, min(255, int(round(m * scale))))
+            return _fn
+
+        lr = or_.point(_matte_ch(1.06))
+        lg = og.point(_matte_ch(0.89))
+        lb = ob.point(_matte_ch(0.60))
+        fine_grit = fbm_noise_f(pouch_sz, pouch_sz, seed + 919, [(3, 0.6), (2, 0.4)])
+        lr = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.04, 0.0), 255.0), 'L')", c=lr, n=fine_grit)
+        lg = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.04, 0.0), 255.0), 'L')", c=lg, n=fine_grit)
+        lb = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.04, 0.0), 255.0), 'L')", c=lb, n=fine_grit)
+        leather = Image.merge("RGBA", (lr, lg, lb, oa))
+        leather = ImageEnhance.Contrast(leather).enhance(1.01)
+
+        # 2. Freshly replaced drawstring cord layer (crisp, clean, slightly brighter, zero grit)
+        cord_clean = ImageEnhance.Brightness(orig).enhance(1.10)
+        cord_clean = ImageEnhance.Color(cord_clean).enhance(1.12)
+        cord_clean = ImageEnhance.Contrast(cord_clean).enhance(1.06)
+
+        # 3. Build selective soft masks for (a) peeking Grand Charm (now leaning LEFT!) and (b) drawstring cord
+        opx = orig.load()
+        charm_mask = Image.new("L", (pouch_sz, pouch_sz), 0)
+        cord_mask = Image.new("L", (pouch_sz, pouch_sz), 0)
+        cmpx = charm_mask.load()
+        cdpx = cord_mask.load()
+        for y in range(pouch_sz):
+            ny = y / float(pouch_sz)
+            for x in range(pouch_sz):
+                r, g, b, a = opx[x, y]
+                if a < 40:
+                    continue
+                nx = x / float(pouch_sz)
+                # All 3 peeking charms (Bearfoot with red rings, Eye Grand Charm, M-Coin) inside upper mouth
+                if ny < 0.295 and 0.25 < nx < 0.75:
+                    # Preserve natural wood, silver-coin, and bright red-ring pixels; keep dark leather cuff lip matte
+                    is_red_ring = (r > 110 and r > g * 1.8)
+                    is_silver_coin = (r > 55 and g > 55 and b > 48 and abs(r - b) < 28)
+                    is_wood_charm = (r > 72 and g > 50 and ny < 0.275)
+                    if is_red_ring or is_silver_coin or is_wood_charm:
+                        cmpx[x, y] = 255
+                # Drawstring cord: cinched neck band + hanging left/right cords (strictly olive-khaki hue)
+                in_cord_zone = (0.33 <= ny <= 0.435 and 0.27 <= nx <= 0.73) or (0.35 <= ny <= 0.67 and (nx <= 0.28 or nx >= 0.72))
+                if in_cord_zone and (g * 1.18 >= r) and (g > b + 6):
+                    cdpx[x, y] = 255
+
+        charm_mask = charm_mask.filter(ImageFilter.GaussianBlur(radius=2.2))
+        cord_mask = cord_mask.filter(ImageFilter.GaussianBlur(radius=1.6))
+
+        # Combine: matte dark leather base + normal-color Grand Charm + fresh clean drawstring cord
+        pouch = leather.copy()
+        pouch.paste(orig, (0, 0), charm_mask)
+        pouch.paste(cord_clean, (0, 0), cord_mask)
+        pouch.putalpha(oa)
+
+        px = (w - pouch_sz) // 2
+        py = 12 + (860 - pouch_sz) // 2
+        # Grounded dark cast drop shadow inside the recessed slot box
+        sh = Image.new("RGBA", (pouch_sz, pouch_sz), (0, 0, 0, 0))
+        sh.putalpha(oa.point(lambda a: int(a * 0.85)))
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=11))
+        canvas.alpha_composite(sh, (px + 5, py + 9))
+        canvas.alpha_composite(pouch, (px, py))
+    else:
+        nw = nx1 - nx0
+        nh = ny1 - ny0
+        pouch_sz = int(min(nw, nh) * 0.86)
+        pouch = make_charm_pouch_relic(pouch_sz, seed=seed + 777)
+        px = nx0 + (nw - pouch_sz) // 2
+        py = ny0 + (nh - pouch_sz) // 2 + 4
+        canvas.alpha_composite(pouch, (px, py))
 
     # Pixel-matched recessed 10x4 charm grid well
     canvas = draw_d2r_inventory_grid(canvas, gx, gy, cols=10, rows=4, cell=98, seed=seed + 808)

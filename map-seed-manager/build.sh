@@ -23,6 +23,11 @@ CXX="${MINGW:+$MINGW/}x86_64-w64-mingw32-clang++"
 
 mkdir -p "$ROOT/build"
 
+if [[ ! -f "$ROOT/src/embedded_ui_kit.h" ]]; then
+  echo "Generating src/embedded_ui_kit.h..."
+  python3 "$ROOT/tools/gen_assets.py"
+fi
+
 "$WINDRES" \
   -I"$SDK/include" \
   "$ROOT/src/map_seed_manager.rc" \

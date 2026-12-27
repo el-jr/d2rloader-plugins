@@ -18,7 +18,7 @@ namespace {
 
 constexpr const char* kPluginId      = "charm-bag";
 constexpr const char* kPluginName    = "Charm Bag";
-constexpr const char* kPluginVersion = "1.1.5";
+constexpr const char* kPluginVersion = "1.1.19";
 constexpr uint32_t    kGridWidth     = 10;
 constexpr uint32_t    kGridHeight    = 4;
 
@@ -283,7 +283,7 @@ void ApplyChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2RL::Widgets
 	(void)g_widgets->findWidget(ctx, panelH, "charm-bag/ChatGemOn", &gemOn);
 	const bool hasRect = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetRectFieldEnd);
 	const bool hasEvt  = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd);
-	const D2RL::Widgets::Rect activeRect { 516, 580, 129, 133 };
+	const D2RL::Widgets::Rect activeRect { 530, 608, 102, 105 };
 	const D2RL::Widgets::Rect hiddenRect { -9999, -9999, 0, 0 };
 	if (gemOff != D2RL::Widgets::InvalidHandle) {
 		if (bindEvents && hasEvt) {

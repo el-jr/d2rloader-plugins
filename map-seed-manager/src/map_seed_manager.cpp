@@ -3,9 +3,8 @@
 
 #include <D2RLPlugin/api.h>
 #include "controller_input.h"
-#include "embedded_arrows.h"
 #include "embedded_bar_buttons.h"
-#include "embedded_modal_bg.h"
+#include "embedded_ui_kit.h"
 #include "seed_storage.h"
 
 #include <atomic>
@@ -23,7 +22,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.5.2",
+	.version     = "3.6.14",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -105,28 +104,36 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
   ]
 })json";
 
-// Spacious tall native-style D2R Modal (1200x610 + 10px RGBA drop shadow, scaled 1.515x -> 1818 x 924)
-// Inner dark stone area: x = 45 .. 1773, y = 47 .. 877.
+// Native 1:1 Blizzard-blended D2R Modal (1818x846 + 15px RGBA drop shadow = 1848x876, compact with zero wasted bottom space)
+// Priority 9000 + full-screen 6000x2800 ClickCatcherWidget + dark scrim prevents any click-through to Character Select.
 static constexpr char kSeedModalLayoutJson[] = R"json({
   "type": "Panel",
   "name": "map-seed-manager/SeedModal",
   "fields": {
     "anchor": { "x": 0.5, "y": 0.5 },
-    "priority": 8600
+    "priority": 9000
   },
   "children": [
     {
       "type": "ClickCatcherWidget",
       "name": "ModalClickCatcher",
       "fields": {
-        "rect": { "x": -1600, "y": -900, "width": 3200, "height": 1800 }
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 }
+      }
+    },
+    {
+      "type": "RectangleWidget",
+      "name": "ModalScrim",
+      "fields": {
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 },
+        "color": [0.0, 0.0, 0.0, 0.48]
       }
     },
     {
       "type": "ImageWidget",
       "name": "Frame",
       "fields": {
-        "rect": { "x": -924, "y": -477, "scale": 1.515 },
+        "rect": { "x": -924, "y": -403 },
         "filename": "d2rloader/map-seed-manager/modal-tall-bg"
       }
     },
@@ -134,34 +141,42 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
       "type": "Widget",
       "name": "Content",
       "fields": {
-        "rect": { "x": -909, "y": -462, "width": 1818, "height": 924 }
+        "rect": { "x": -909, "y": -388, "width": 1818, "height": 910 }
       },
       "children": [
-        {
-          "type": "ButtonWidget",
-          "name": "ModalCharPrevBtn",
-          "fields": {
-            "rect": { "x": 110, "y": 72, "scale": 0.68 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1,
-            "disabledFrame": 2,
-            "hoveredFrame": 3,
-            "textString": "< PREV CHAR",
-            "pointSize": 36,
-            "textColor": "$FontColorWhite"
-          }
-        },
         {
           "type": "TextBoxWidget",
           "name": "ModalTitle",
           "fields": {
-            "rect": { "x": 480, "y": 77, "width": 858, "height": 58 },
+            "rect": { "x": 260, "y": 54, "width": 1298, "height": 56 },
             "text": "MAP SEED MANAGER",
-            "fontType": "16pt",
+            "style": "$StyleTitleBlock"
+          }
+        },
+        {
+          "type": "ButtonWidget",
+          "name": "ModalCharPrevBtn",
+          "fields": {
+            "rect": { "x": 68, "y": 133 },
+            "filename": "d2rloader/map-seed-manager/btn-prev-char",
+            "normalFrame": 0,
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CurrentInfo",
+          "fields": {
+            "rect": { "x": 272, "y": 139, "width": 1274, "height": 44 },
+            "text": "Current Seed: --",
             "style": {
+              "fontFace": "Formal",
+              "pointSize": 25,
               "alignment": { "h": "center", "v": "center" },
               "fontColor": "$FontColorGoldYellow",
-              "pointSize": "$XLargeFontSize",
               "dropShadow": "$DefaultDropShadow"
             }
           }
@@ -170,82 +185,39 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
           "type": "ButtonWidget",
           "name": "ModalCharNextBtn",
           "fields": {
-            "rect": { "x": 1352, "y": 72, "scale": 0.68 },
-            "filename": "Panel\\Modals\\ModalButton",
+            "rect": { "x": 1578, "y": 133 },
+            "filename": "d2rloader/map-seed-manager/btn-next-char",
+            "normalFrame": 0,
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
-            "textString": "NEXT CHAR >",
-            "pointSize": 36,
-            "textColor": "$FontColorWhite"
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
-          "type": "TextBoxWidget",
-          "name": "CurrentInfo",
+          "type": "ButtonWidget",
+          "name": "InputBoxBtn",
           "fields": {
-            "rect": { "x": 110, "y": 152, "width": 1598, "height": 42 },
-            "text": "Current Seed: --",
-            "fontType": "16pt",
-            "style": {
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorGoldYellow",
-              "pointSize": "$SmallFontSize",
-              "dropShadow": "$DefaultDropShadow"
-            }
-          }
-        },
-        {
-          "type": "RectangleWidget",
-          "name": "InputBg",
-          "fields": {
-            "rect": { "x": 110, "y": 210, "width": 1218, "height": 68 },
-            "color": [0.05, 0.05, 0.05, 0.94]
-          }
-        },
-        {
-          "type": "RectangleWidget",
-          "name": "InputBorderTop",
-          "fields": {
-            "rect": { "x": 110, "y": 210, "width": 1218, "height": 3 },
-            "color": [0.56, 0.45, 0.25, 0.92]
-          }
-        },
-        {
-          "type": "RectangleWidget",
-          "name": "InputBorderBottom",
-          "fields": {
-            "rect": { "x": 110, "y": 275, "width": 1218, "height": 3 },
-            "color": [0.56, 0.45, 0.25, 0.92]
-          }
-        },
-        {
-          "type": "RectangleWidget",
-          "name": "InputBorderLeft",
-          "fields": {
-            "rect": { "x": 110, "y": 210, "width": 3, "height": 68 },
-            "color": [0.56, 0.45, 0.25, 0.92]
-          }
-        },
-        {
-          "type": "RectangleWidget",
-          "name": "InputBorderRight",
-          "fields": {
-            "rect": { "x": 1325, "y": 210, "width": 3, "height": 68 },
-            "color": [0.56, 0.45, 0.25, 0.92]
+            "rect": { "x": 76, "y": 218 },
+            "filename": "d2rloader/map-seed-manager/input-box",
+            "normalFrame": 0,
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "TitleDisplay",
           "fields": {
-            "rect": { "x": 128, "y": 217, "width": 1182, "height": 54 },
+            "rect": { "x": 106, "y": 224, "width": 1314, "height": 52 },
             "text": "Type a title (e.g. LK 2-Campfire)...",
-            "fontType": "16pt",
             "style": {
+              "fontFace": "Formal",
+              "pointSize": 25,
               "alignment": { "h": "left", "v": "center" },
               "fontColor": "$FontColorWhite",
-              "pointSize": "$MediumFontSize",
               "dropShadow": "$DefaultDropShadow"
             }
           }
@@ -254,14 +226,21 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
           "type": "ButtonWidget",
           "name": "SaveFavBtn",
           "fields": {
-            "rect": { "x": 1352, "y": 212, "scale": 0.68 },
-            "filename": "Panel\\Modals\\ModalButton",
+            "rect": { "x": 1474, "y": 213 },
+            "filename": "d2rloader/map-seed-manager/btn-action",
+            "normalFrame": 0,
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
-            "textString": "SAVE SEED",
-            "pointSize": 38,
-            "textColor": "$FontColorGoldYellow"
+            "textString": "Save Seed",
+            "text/style": {
+              "fontFace": "Exocet",
+              "pointSize": 24,
+              "alignment": { "h": "center", "v": "center" },
+              "dropShadow": "$DefaultDropShadow"
+            },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
@@ -273,286 +252,452 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
           }
         },
         {
+          "type": "ImageWidget",
+          "name": "Row0GemOff",
+          "fields": {
+            "rect": { "x": 126, "y": 310, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 0
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row0GemOn",
+          "fields": {
+            "rect": { "x": 126, "y": 310, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 1
+          }
+        },
+        {
           "type": "TextBoxWidget",
           "name": "Row0Label",
           "fields": {
-            "rect": { "x": 114, "y": 312, "width": 774, "height": 54 },
+            "rect": { "x": 188, "y": 311, "width": 646, "height": 54 },
             "text": "",
-            "fontType": "16pt",
-            "style": { "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "pointSize": "$SmallFontSize", "dropShadow": "$DefaultDropShadow" }
+            "style": { "fontFace": "Formal", "pointSize": 25, "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row0Seed",
+          "fields": {
+            "rect": { "x": 864, "y": 311, "width": 250, "height": 54 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 24, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row0Use",
           "fields": {
-            "rect": { "x": 904, "y": 314, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "USE", "pointSize": 42, "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1142, "y": 313 },
+            "filename": "d2rloader/map-seed-manager/btn-row-gold",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Use",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row0Edit",
           "fields": {
-            "rect": { "x": 1173, "y": 314, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "EDIT", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1332, "y": 313 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Edit",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row0Del",
           "fields": {
-            "rect": { "x": 1442, "y": 314, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "DEL", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1522, "y": 313 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Del",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row1GemOff",
+          "fields": {
+            "rect": { "x": 126, "y": 392, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 0
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row1GemOn",
+          "fields": {
+            "rect": { "x": 126, "y": 392, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 1
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "Row1Label",
           "fields": {
-            "rect": { "x": 114, "y": 394, "width": 774, "height": 54 },
+            "rect": { "x": 188, "y": 393, "width": 646, "height": 54 },
             "text": "",
-            "fontType": "16pt",
-            "style": { "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "pointSize": "$SmallFontSize", "dropShadow": "$DefaultDropShadow" }
+            "style": { "fontFace": "Formal", "pointSize": 25, "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row1Seed",
+          "fields": {
+            "rect": { "x": 864, "y": 393, "width": 250, "height": 54 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 24, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row1Use",
           "fields": {
-            "rect": { "x": 904, "y": 396, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "USE", "pointSize": 42, "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1142, "y": 395 },
+            "filename": "d2rloader/map-seed-manager/btn-row-gold",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Use",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row1Edit",
           "fields": {
-            "rect": { "x": 1173, "y": 396, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "EDIT", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1332, "y": 395 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Edit",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row1Del",
           "fields": {
-            "rect": { "x": 1442, "y": 396, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "DEL", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1522, "y": 395 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Del",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row2GemOff",
+          "fields": {
+            "rect": { "x": 126, "y": 474, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 0
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row2GemOn",
+          "fields": {
+            "rect": { "x": 126, "y": 474, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 1
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "Row2Label",
           "fields": {
-            "rect": { "x": 114, "y": 476, "width": 774, "height": 54 },
+            "rect": { "x": 188, "y": 475, "width": 646, "height": 54 },
             "text": "",
-            "fontType": "16pt",
-            "style": { "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "pointSize": "$SmallFontSize", "dropShadow": "$DefaultDropShadow" }
+            "style": { "fontFace": "Formal", "pointSize": 25, "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row2Seed",
+          "fields": {
+            "rect": { "x": 864, "y": 475, "width": 250, "height": 54 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 24, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row2Use",
           "fields": {
-            "rect": { "x": 904, "y": 478, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "USE", "pointSize": 42, "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1142, "y": 477 },
+            "filename": "d2rloader/map-seed-manager/btn-row-gold",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Use",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row2Edit",
           "fields": {
-            "rect": { "x": 1173, "y": 478, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "EDIT", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1332, "y": 477 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Edit",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row2Del",
           "fields": {
-            "rect": { "x": 1442, "y": 478, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "DEL", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1522, "y": 477 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Del",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row3GemOff",
+          "fields": {
+            "rect": { "x": 126, "y": 556, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 0
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row3GemOn",
+          "fields": {
+            "rect": { "x": 126, "y": 556, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 1
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "Row3Label",
           "fields": {
-            "rect": { "x": 114, "y": 558, "width": 774, "height": 54 },
+            "rect": { "x": 188, "y": 557, "width": 646, "height": 54 },
             "text": "",
-            "fontType": "16pt",
-            "style": { "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "pointSize": "$SmallFontSize", "dropShadow": "$DefaultDropShadow" }
+            "style": { "fontFace": "Formal", "pointSize": 25, "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row3Seed",
+          "fields": {
+            "rect": { "x": 864, "y": 557, "width": 250, "height": 54 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 24, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row3Use",
           "fields": {
-            "rect": { "x": 904, "y": 560, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "USE", "pointSize": 42, "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1142, "y": 559 },
+            "filename": "d2rloader/map-seed-manager/btn-row-gold",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Use",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row3Edit",
           "fields": {
-            "rect": { "x": 1173, "y": 560, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "EDIT", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1332, "y": 559 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Edit",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row3Del",
           "fields": {
-            "rect": { "x": 1442, "y": 560, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "DEL", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1522, "y": 559 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Del",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row4GemOff",
+          "fields": {
+            "rect": { "x": 126, "y": 638, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 0
+          }
+        },
+        {
+          "type": "ImageWidget",
+          "name": "Row4GemOn",
+          "fields": {
+            "rect": { "x": 126, "y": 638, "scale": 0.45 },
+            "filename": "lobby\\final\\chatgem",
+            "frame": 1
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "Row4Label",
           "fields": {
-            "rect": { "x": 114, "y": 640, "width": 774, "height": 54 },
+            "rect": { "x": 188, "y": 639, "width": 646, "height": 54 },
             "text": "",
-            "fontType": "16pt",
-            "style": { "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "pointSize": "$SmallFontSize", "dropShadow": "$DefaultDropShadow" }
+            "style": { "fontFace": "Formal", "pointSize": 25, "alignment": { "h": "left", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row4Seed",
+          "fields": {
+            "rect": { "x": 864, "y": 639, "width": 250, "height": 54 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 24, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row4Use",
           "fields": {
-            "rect": { "x": 904, "y": 642, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "USE", "pointSize": 42, "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1142, "y": 641 },
+            "filename": "d2rloader/map-seed-manager/btn-row-gold",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Use",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$FontColorGoldYellow",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row4Edit",
           "fields": {
-            "rect": { "x": 1173, "y": 642, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "EDIT", "pointSize": 42, "textColor": "$FontColorWhite"
+            "rect": { "x": 1332, "y": 641 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Edit",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "Row4Del",
           "fields": {
-            "rect": { "x": 1442, "y": 642, "scale": 0.50 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
-            "textString": "DEL", "pointSize": 42, "textColor": "$FontColorWhite"
-          }
-        },
-        {
-          "type": "ButtonWidget",
-          "name": "TabToggleBtn",
-          "fields": {
-            "rect": { "x": 110, "y": 784, "scale": 0.68 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1,
-            "disabledFrame": 2,
-            "hoveredFrame": 3,
-            "textString": "FAVS / RECENT",
-            "pointSize": 36,
-            "textColor": "$FontColorGoldYellow"
+            "rect": { "x": 1522, "y": 641 },
+            "filename": "d2rloader/map-seed-manager/btn-row-slate",
+            "normalFrame": 0, "pressedFrame": 1, "disabledFrame": 2, "hoveredFrame": 3,
+            "textString": "Del",
+            "text/style": { "fontFace": "Exocet", "pointSize": 21, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "PagePrevBtn",
           "fields": {
-            "rect": { "x": 735, "y": 790, "width": 56, "height": 56 },
+            "rect": { "x": 44, "y": 472 },
             "filename": "d2rloader/map-seed-manager/arrow-prev",
             "normalFrame": 0,
             "hoveredFrame": 1,
             "pressedFrame": 2,
-            "disabledFrame": 3
-          }
-        },
-        {
-          "type": "TextBoxWidget",
-          "name": "PageLabel",
-          "fields": {
-            "rect": { "x": 791, "y": 796, "width": 236, "height": 44 },
-            "text": "Fav 1 / 1",
-            "fontType": "16pt",
-            "style": {
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorGoldYellow",
-              "pointSize": "$SmallFontSize",
-              "dropShadow": "$DefaultDropShadow"
-            }
+            "disabledFrame": 3,
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "PageNextBtn",
           "fields": {
-            "rect": { "x": 1027, "y": 790, "width": 56, "height": 56 },
+            "rect": { "x": 1720, "y": 472 },
             "filename": "d2rloader/map-seed-manager/arrow-next",
             "normalFrame": 0,
             "hoveredFrame": 1,
             "pressedFrame": 2,
-            "disabledFrame": 3
-          }
-        },
-        {
-          "type": "ButtonWidget",
-          "name": "CloseBtn",
-          "fields": {
-            "rect": { "x": 1352, "y": 784, "scale": 0.68 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "pressedFrame": 1,
-            "disabledFrame": 2,
-            "hoveredFrame": 3,
-            "textString": "CLOSE",
-            "pointSize": 38,
-            "onClickMessage": "PanelManager:ClosePanel:map-seed-manager/SeedModal",
-            "textColor": "$FontColorWhite"
+            "disabledFrame": 3,
+            "sound": "cursor_menu_select_hd"
           }
         },
         {
           "type": "TextBoxWidget",
           "name": "ControllerHints",
           "fields": {
-            "rect": { "x": 110, "y": 852, "width": 1598, "height": 34 },
+            "rect": { "x": 76, "y": 722, "width": 1666, "height": 22 },
             "text": "A: Use   |   X: Quick Save   |   Y: Del   |   LB/RB: Char   |   View: Favs/Recent   |   B: Close",
-            "fontType": "16pt",
             "style": {
+              "fontFace": "Formal",
+              "pointSize": 20,
               "alignment": { "h": "center", "v": "center" },
               "fontColor": "$FontColorGoldYellow",
-              "pointSize": "$SmallFontSize",
               "dropShadow": "$DefaultDropShadow"
             }
+          }
+        },
+        {
+          "type": "ButtonWidget",
+          "name": "TabToggleBtn",
+          "fields": {
+            "rect": { "x": 351, "y": 796 },
+            "filename": "Panel\\Modals\\ModalButton",
+            "normalFrame": 0,
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "textString": "Favs / Recent",
+            "text/style": "$StyleFEButtonText",
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ButtonWidget",
+          "name": "CloseBtn",
+          "fields": {
+            "rect": { "x": 957, "y": 796 },
+            "filename": "Panel\\Modals\\ModalButton",
+            "normalFrame": 0,
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "textString": "Close",
+            "text/style": "$StyleFEButtonText",
+            "textColor": "$LightButtonTextColor",
+            "onClickMessage": "PanelManager:ClosePanel:map-seed-manager/SeedModal",
+            "sound": "cursor_close_window_hd"
           }
         }
       ]
@@ -823,6 +968,7 @@ static void RequestSetAlwaysGenNewMaps(const D2RL::PluginContext* ctx, bool desi
 std::mutex  g_titleMutex;
 std::string g_titleDraft;
 uint32_t    g_editingSeed = 0; // 0 = active character's seed; non-zero = renaming/favoriting a specific seed
+bool        g_titleFocused = false; // true after clicking the title input box (clears placeholder to "|")
 
 SeedMgr::SeedLibrary                g_lib;
 std::vector<SeedMgr::CharacterInfo> g_chars;
@@ -874,6 +1020,7 @@ static void BindModalEvents(const D2RL::PluginContext* ctx) noexcept {
 	if (g_modalWidget == D2RL::Widgets::InvalidHandle) return;
 	BindClick(ctx, g_modalWidget, "ModalCharPrevBtn", "CharPrev");
 	BindClick(ctx, g_modalWidget, "ModalCharNextBtn", "CharNext");
+	BindClick(ctx, g_modalWidget, "InputBoxBtn", "FocusTitle");
 	BindClick(ctx, g_modalWidget, "SaveFavBtn", "SaveFav");
 	BindClick(ctx, g_modalWidget, "TabToggleBtn", "TabToggle");
 	BindClick(ctx, g_modalWidget, "PagePrevBtn", "PagePrev");
@@ -942,7 +1089,9 @@ static void UpdateTitleDisplay(const D2RL::PluginContext* ctx) noexcept {
 		}
 	}
 	if (draft.empty()) {
-		if (g_editingSeed != 0) {
+		if (g_titleFocused) {
+			SetLabel(ctx, g_modalWidget, "TitleDisplay", "|");
+		} else if (g_editingSeed != 0) {
 			std::string hint = "Rename " + SeedMgr::FormatSeedHex(g_editingSeed);
 			if (!editingDiff.empty()) hint += " [" + editingDiff + "]";
 			hint += " -> click SAVE SEED";
@@ -1124,8 +1273,11 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 	}
 
 	for (int r = 0; r < kRowsPerPage; ++r) {
-		char lblName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
+		char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
 		std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
+		std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
+		std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
+		std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
 		std::snprintf(useName, sizeof(useName), "Row%dUse", r);
 		std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
 		std::snprintf(delName, sizeof(delName), "Row%dDel", r);
@@ -1138,6 +1290,9 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 			} else {
 				SetVisible(ctx, g_modalWidget, lblName, false);
 			}
+			SetVisible(ctx, g_modalWidget, seedName, false);
+			SetVisible(ctx, g_modalWidget, gemOffName, false);
+			SetVisible(ctx, g_modalWidget, gemOnName, false);
 			SetVisible(ctx, g_modalWidget, useName, false);
 			SetVisible(ctx, g_modalWidget, editName, false);
 			SetVisible(ctx, g_modalWidget, delName, false);
@@ -1145,24 +1300,35 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 		}
 
 		std::string rowText;
+		std::string seedText;
+		bool isActive = false;
 		if (!g_showRecent) {
 			const auto& f = g_lib.favorites[static_cast<size_t>(idx)];
-			const bool isActive = (ch != nullptr && ch->seed == f.seed);
-			rowText = (isActive ? "> " : "  ") + TruncateText(f.title, 22);
+			isActive = (ch != nullptr && ch->seed == f.seed);
+			rowText = TruncateText(f.title, 26);
 			if (!f.difficulty.empty()) rowText += " [" + f.difficulty + "]";
-			rowText += "  (" + SeedMgr::FormatSeedHex(f.seed) + ")";
+			seedText = "(" + SeedMgr::FormatSeedHex(f.seed) + ")";
 		} else {
 			const auto& rec = g_lib.recent[static_cast<size_t>(idx)];
 			const auto* fav = g_lib.FindFavorite(rec.seed);
-			const bool isActive = (ch != nullptr && ch->seed == rec.seed);
-			rowText = (isActive ? "> " : "  ") + SeedMgr::FormatSeedHex(rec.seed);
-			if (!rec.difficulty.empty()) rowText += " [" + rec.difficulty + "]";
-			if (!rec.lastChar.empty()) rowText += " (" + rec.lastChar + ")";
-			if (fav != nullptr) rowText += " - " + TruncateText(fav->title, 14);
+			isActive = (ch != nullptr && ch->seed == rec.seed);
+			if (fav != nullptr) {
+				rowText = TruncateText(fav->title, 22);
+				if (!rec.difficulty.empty()) rowText += " [" + rec.difficulty + "]";
+				if (!rec.lastChar.empty()) rowText += " (" + rec.lastChar + ")";
+			} else {
+				rowText = rec.lastChar.empty() ? std::string("Recent Seed") : rec.lastChar;
+				if (!rec.difficulty.empty()) rowText += " [" + rec.difficulty + "]";
+			}
+			seedText = "(" + SeedMgr::FormatSeedHex(rec.seed) + ")";
 		}
 
 		SetLabel(ctx, g_modalWidget, lblName, rowText);
+		SetLabel(ctx, g_modalWidget, seedName, seedText);
 		SetVisible(ctx, g_modalWidget, lblName, true);
+		SetVisible(ctx, g_modalWidget, seedName, true);
+		SetVisible(ctx, g_modalWidget, gemOnName, isActive);
+		SetVisible(ctx, g_modalWidget, gemOffName, !isActive);
 		SetVisible(ctx, g_modalWidget, useName, true);
 		SetVisible(ctx, g_modalWidget, editName, true);
 		SetVisible(ctx, g_modalWidget, delName, !g_showRecent);
@@ -1744,6 +1910,7 @@ static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::Shar
 		if (!g_chars.empty()) {
 			g_charIndex = (g_charIndex - 1 + static_cast<int>(g_chars.size())) % static_cast<int>(g_chars.size());
 			g_editingSeed = 0;
+			g_titleFocused = false;
 			UpdateSeedBarUi(ctx);
 			UpdateSeedModalUi(ctx);
 		}
@@ -1751,14 +1918,20 @@ static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::Shar
 		if (!g_chars.empty()) {
 			g_charIndex = (g_charIndex + 1) % static_cast<int>(g_chars.size());
 			g_editingSeed = 0;
+			g_titleFocused = false;
 			UpdateSeedBarUi(ctx);
 			UpdateSeedModalUi(ctx);
 		}
+	} else if (std::strcmp(cmd, "FocusTitle") == 0) {
+		g_titleFocused = true;
+		UpdateTitleDisplay(ctx);
 	} else if (std::strcmp(cmd, "ToggleNewMaps") == 0) {
 		RequestSetAlwaysGenNewMaps(ctx, !g_alwaysGenNewMaps);
 	} else if (std::strcmp(cmd, "OpenModal") == 0) {
+		g_titleFocused = false;
 		OpenSeedModal(ctx, false);
 	} else if (std::strcmp(cmd, "SaveFav") == 0) {
+		g_titleFocused = false;
 		PerformSaveFavorite(ctx);
 	} else if (std::strcmp(cmd, "TabToggle") == 0) {
 		g_showRecent = !g_showRecent;
@@ -1866,12 +2039,24 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	}
 	g_lib.Save();
 
-	if (!RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/modal-tall-bg.sprite", ModalBgSprites::kModalBgHi, sizeof(ModalBgSprites::kModalBgHi)) ||
-	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/modal-tall-bg.lowend.sprite", ModalBgSprites::kModalBgLo, sizeof(ModalBgSprites::kModalBgLo)) ||
-	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-prev.sprite", kArrowPrevSprite, sizeof(kArrowPrevSprite)) ||
-	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-prev.lowend.sprite", kArrowPrevLowendSprite, sizeof(kArrowPrevLowendSprite)) ||
-	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-next.sprite", kArrowNextSprite, sizeof(kArrowNextSprite)) ||
-	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-next.lowend.sprite", kArrowNextLowendSprite, sizeof(kArrowNextLowendSprite)) ||
+	if (!RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/modal-tall-bg.sprite", UiKitSprites::kModalBgHi, sizeof(UiKitSprites::kModalBgHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/modal-tall-bg.lowend.sprite", UiKitSprites::kModalBgLo, sizeof(UiKitSprites::kModalBgLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/input-box.sprite", UiKitSprites::kInputBoxHi, sizeof(UiKitSprites::kInputBoxHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/input-box.lowend.sprite", UiKitSprites::kInputBoxLo, sizeof(UiKitSprites::kInputBoxLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-action.sprite", UiKitSprites::kBtnActionHi, sizeof(UiKitSprites::kBtnActionHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-action.lowend.sprite", UiKitSprites::kBtnActionLo, sizeof(UiKitSprites::kBtnActionLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-prev-char.sprite", UiKitSprites::kBtnPrevCharHi, sizeof(UiKitSprites::kBtnPrevCharHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-prev-char.lowend.sprite", UiKitSprites::kBtnPrevCharLo, sizeof(UiKitSprites::kBtnPrevCharLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-next-char.sprite", UiKitSprites::kBtnNextCharHi, sizeof(UiKitSprites::kBtnNextCharHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-next-char.lowend.sprite", UiKitSprites::kBtnNextCharLo, sizeof(UiKitSprites::kBtnNextCharLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-row-gold.sprite", UiKitSprites::kBtnRowGoldHi, sizeof(UiKitSprites::kBtnRowGoldHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-row-gold.lowend.sprite", UiKitSprites::kBtnRowGoldLo, sizeof(UiKitSprites::kBtnRowGoldLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-row-slate.sprite", UiKitSprites::kBtnRowSlateHi, sizeof(UiKitSprites::kBtnRowSlateHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/btn-row-slate.lowend.sprite", UiKitSprites::kBtnRowSlateLo, sizeof(UiKitSprites::kBtnRowSlateLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-prev.sprite", UiKitSprites::kArrowPrevHi, sizeof(UiKitSprites::kArrowPrevHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-prev.lowend.sprite", UiKitSprites::kArrowPrevLo, sizeof(UiKitSprites::kArrowPrevLo)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-next.sprite", UiKitSprites::kArrowNextHi, sizeof(UiKitSprites::kArrowNextHi)) ||
+	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/arrow-next.lowend.sprite", UiKitSprites::kArrowNextLo, sizeof(UiKitSprites::kArrowNextLo)) ||
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/reroll-btn.sprite", BarButtonSprites::kRerollHi, sizeof(BarButtonSprites::kRerollHi)) ||
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/reroll-btn.lowend.sprite", BarButtonSprites::kRerollLo, sizeof(BarButtonSprites::kRerollLo)) ||
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/reroll-off-btn.sprite", BarButtonSprites::kRerollOffHi, sizeof(BarButtonSprites::kRerollOffHi)) ||
