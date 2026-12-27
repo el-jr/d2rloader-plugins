@@ -30,7 +30,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.0.2",
+	.version     = "2.0.3",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -373,9 +373,25 @@ std::string BuildModalLayoutJson() {
         },
         {
           "type": "ButtonWidget",
+          "name": "ResyncBtn",
+          "fields": {
+            "rect": { "x": 351, "y": 1052 },
+            "filename": "Panel\\Modals\\ModalButton",
+            "normalFrame": 0,
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "textString": "Resync Time",
+            "text/style": "$StyleFEButtonText",
+            "textColor": "$LightButtonTextColor",
+            "sound": "cursor_menu_select_hd"
+          }
+        },
+        {
+          "type": "ButtonWidget",
           "name": "CloseBtn",
           "fields": {
-            "rect": { "x": 678, "y": 1052 },
+            "rect": { "x": 957, "y": 1052 },
             "filename": "Panel\\Modals\\ModalButton",
             "normalFrame": 0,
             "pressedFrame": 1,
@@ -451,7 +467,7 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "VirtualClockText",
           "fields": {
-            "rect": { "x": 780, "y": 154, "width": 510, "height": 38 },
+            "rect": { "x": 1012, "y": 154, "width": 700, "height": 38 },
             "text": "",
             "style": {
               "fontFace": "Formal",
@@ -466,7 +482,7 @@ std::string BuildModalLayoutJson() {
           "type": "TextBoxWidget",
           "name": "ActiveTzText",
           "fields": {
-            "rect": { "x": 106, "y": 198, "width": 1190, "height": 38 },
+            "rect": { "x": 106, "y": 198, "width": 1606, "height": 38 },
             "text": "",
             "style": {
               "fontFace": "Formal",
@@ -475,27 +491,6 @@ std::string BuildModalLayoutJson() {
               "dropShadow": "$DefaultDropShadow",
               "fontColor": "$FontColorGoldYellow"
             }
-          }
-        },
-        {
-          "type": "ButtonWidget",
-          "name": "ResyncBtn",
-          "fields": {
-            "rect": { "x": 1316, "y": 156, "scale": 0.66 },
-            "filename": "Panel\\Modals\\ModalButton",
-            "normalFrame": 0,
-            "pressedFrame": 1,
-            "disabledFrame": 2,
-            "hoveredFrame": 3,
-            "textString": "RESYNC TIME",
-            "text/style": {
-              "fontFace": "Formal",
-              "pointSize": 38,
-              "alignment": { "h": "center", "v": "center" },
-              "dropShadow": "$DefaultDropShadow"
-            },
-            "textColor": "$LightButtonTextColor",
-            "sound": "cursor_menu_select_hd"
           }
         },
         {
@@ -1509,7 +1504,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		g_input->registerKeyListener(context, &keyReg, &g_keyLsn);
 	}
 
-	D2RL::LogInfo(context, "Terror Zone Manager v2.0.2 loaded.");
+	D2RL::LogInfo(context, "Terror Zone Manager v2.0.3 loaded.");
 	return true;
 }
 
