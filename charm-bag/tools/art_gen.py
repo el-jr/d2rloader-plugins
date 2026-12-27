@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import random
+from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 
@@ -1109,47 +1110,96 @@ def make_charm_pouch_relic(size: int, seed: int = 777) -> Image.Image:
 # ---------------------------------------------------------------------------
 # 5. Public Sprite Generators (Exact Coordinates from @asset-scout Spec #5)
 # ---------------------------------------------------------------------------
+def _mirror_tile_stone(tex: Image.Image, w: int, h: int, seed: int = 101) -> Image.Image:
+    """Organic non-repeating weathered grey inventory stone fill built from Attachment 1
+    via overlapping softly-feathered patches (zero mirror/Rorschach seams) + crisp fine grain."""
+    base_tex = tex.convert("RGBA")
+    # Scale up ~2.4x so stone rock scale matches native 1162x1507 Player Inventory
+    patch = base_tex.resize((int(base_tex.width * 2.4), int(base_tex.height * 2.4)), Image.Resampling.LANCZOS)
+    pw, ph = patch.size
+
+    # Start with a softly blurred stretched base matching exact average tone
+    out = base_tex.resize((w, h), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(radius=12))
+
+    # Build a smooth feathered mask for seamless patch blending
+    feather = min(pw, ph) // 4
+    mask = Image.new("L", (pw, ph), 255)
+    md = ImageDraw.Draw(mask)
+    for i in range(feather):
+        v = int(round((i / float(feather)) * 255))
+        md.rectangle((i, i, pw - 1 - i, ph - 1 - i), outline=v, width=1)
+
+    variants = [
+        patch,
+        patch.transpose(Image.Transpose.FLIP_LEFT_RIGHT),
+        patch.transpose(Image.Transpose.FLIP_TOP_BOTTOM),
+        patch.transpose(Image.Transpose.ROTATE_180),
+    ]
+    rng = random.Random(seed)
+    step_x = pw // 2
+    step_y = ph // 2
+    for gy in range(-step_y, h + step_y, step_y):
+        for gx in range(-step_x, w + step_x, step_x):
+            ox = gx + rng.randint(-step_x // 4, step_x // 4)
+            oy = gy + rng.randint(-step_y // 4, step_y // 4)
+            v = rng.choice(variants)
+            out.paste(v, (ox, oy), mask)
+
+    # Restore crisp high-frequency stone grit matching native D2R HD resolution
+    grit = fbm_noise_f(w, h, seed + 55, [(6, 0.55), (3, 0.45)])
+    r, g, b, a = out.split()
+    r = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.14, 0.0), 255.0), 'L')", c=r, n=grit)
+    g = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.14, 0.0), 255.0), 'L')", c=g, n=grit)
+    b = ImageMath.eval("convert(min(max(float(c) + (n - 128.0) * 0.14, 0.0), 255.0), 'L')", c=b, n=grit)
+    return Image.merge("RGBA", (r, g, b, a))
+
+
 def make_charmbag_interior(seed: int = 101) -> Image.Image:
     """Generates `charmbag_interior` (1034x1304, 1 frame).
 
-    Layered at (x: 64, y: 144) inside native `PANEL\\Character_Sheet\\Character_Background`
+    Layered at (x: 64, y: 144) inside native `PANEL\\Inventory\\Background`
     (1162x1507, frame 0):
-      - Hides 100% of Character Sheet stat/name/resist/bottom boxes
-      - Preserves 100% of Blizzard's real gothic outer frame, corner filigree, and header bar
-      - Outer 5px smooth alpha feather dissolves invisibly into native dark shadow grooves
-      - Upper showcase (x: 27..1007, y: 14..868) frames the 2.5D leather charm pouch relic
+      - Hides equipment paperdoll slots & bottom gold bar
+      - Preserves 100% of Blizzard's real Inventory outer frame, gothic corners, header, and continuous right border
+      - Uses Blizzard's weathered grey inventory stone texture + antique-gold inner framing
+      - Upper showcase (x: 24..1010, y: 18..865) frames the 2.5D leather charm pouch relic
       - Local 10x4 grid well at gx=27, gy=891 (980x392, 98x98 cells -> panel 91, 1035)
     """
     w, h = 1034, 1304
     gx, gy = 27, 891
 
+    # Match native 1:1 HD weathered grey stone + ornate gold border from Blizzard's hirelingpanel.png (zero upscaling/blur)
+    ref_upper = Path(__file__).resolve().parent / "ref_textures" / "hireling_upper_stone.png"
     stone = make_d2r_fractured_stone(
         w, h, seed=seed,
-        upper_rgb=(49.0, 49.0, 49.5),
-        lower_rgb=(35.0, 35.0, 36.5),
-        edge_shadow_px=26,
+        upper_rgb=(46.0, 46.0, 48.0),
+        lower_rgb=(32.0, 32.0, 34.0),
+        edge_shadow_px=22,
     )
     canvas = apply_edge_feather_alpha(stone, feather_px=5)
 
-    # Carved gothic dark-stone niche above the 10x4 grid
     niche_box = (24, 18, w - 24, gy - 26)
-    canvas = draw_carved_gothic_niche(canvas, niche_box, seed=seed + 303)
+    nx0, ny0, nx1, ny1 = niche_box
+    if ref_upper.exists():
+        upper_img = Image.open(ref_upper).convert("RGBA")
+        # Paste exact 1:1 native HD stone + ornate rounded gold frame with corner scrolls across the upper chamber
+        upper_feathered = apply_edge_feather_alpha(upper_img, feather_px=5)
+        canvas.paste(upper_feathered, (0, 12), upper_feathered)
+    else:
+        niche_shade = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        nsd = ImageDraw.Draw(niche_shade)
+        nsd.rectangle((nx0, ny0, nx1, ny1), fill=(8, 8, 10, 52))
+        nsd.rectangle((nx0, ny0, nx1, ny1), outline=(146, 122, 74, 215), width=2)
+        canvas = Image.alpha_composite(canvas, niche_shade)
 
-    # Painterly leather charm pouch relic centered inside the niche
-    nw = niche_box[2] - niche_box[0]
-    nh = niche_box[3] - niche_box[1]
+    # Painterly leather charm pouch relic centered inside the showcase
+    nw = nx1 - nx0
+    nh = ny1 - ny0
     pouch_sz = int(min(nw, nh) * 0.86)
     pouch = make_charm_pouch_relic(pouch_sz, seed=seed + 777)
-    px = niche_box[0] + (nw - pouch_sz) // 2
-    py = niche_box[1] + (nh - pouch_sz) // 2 + 4
+    px = nx0 + (nw - pouch_sz) // 2
+    py = ny0 + (nh - pouch_sz) // 2 + 4
     canvas.alpha_composite(pouch, (px, py))
-
-    # Subtle weathered iron separator bar between alcove and 10x4 grid
-    div_y = gy - 15
-    dd = ImageDraw.Draw(canvas)
-    dd.rectangle((18, div_y - 2, w - 19, div_y + 2), fill=(30, 30, 33, 215))
-    dd.line([(18, div_y - 2), (w - 19, div_y - 2)], fill=(76, 74, 70, 155), width=1)
-    dd.line([(18, div_y + 2), (w - 19, div_y + 2)], fill=(6, 6, 8, 225), width=2)
 
     # Pixel-matched recessed 10x4 charm grid well
     canvas = draw_d2r_inventory_grid(canvas, gx, gy, cols=10, rows=4, cell=98, seed=seed + 808)

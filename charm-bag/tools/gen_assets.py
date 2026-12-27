@@ -28,8 +28,10 @@ VERIFIED_NATIVE_SPRITES = {
     "$LeftSideSprite",
     "$LeftHingeSprite",
     "PANEL\\Character_Sheet\\Character_Background",
+    "PANEL\\Inventory\\Background",
     "PANEL\\closebtn_4x",
     "PANEL\\gemsocket",
+    "lobby\\final\\chatgem",
 }
 
 
@@ -362,7 +364,7 @@ def main() -> None:
                     "name": "charm-bag/Background",
                     "fields": {
                         "rect": {"x": 0, "y": 0, "width": 1162, "height": 1507},
-                        "filename": "PANEL\\Character_Sheet\\Character_Background",
+                        "filename": "PANEL\\Inventory\\Background",
                         "frame": 0,
                     },
                 },
@@ -401,6 +403,30 @@ def main() -> None:
                     },
                 },
                 {
+                    "type": "ButtonWidget",
+                    "name": "charm-bag/ChatGemOff",
+                    "fields": {
+                        "rect": {"x": 516, "y": 580},
+                        "filename": "lobby\\final\\chatgem",
+                        "normalFrame": 0,
+                        "hoveredFrame": 0,
+                        "pressedFrame": 0,
+                        "sound": "cursor_menu_select_hd",
+                    },
+                },
+                {
+                    "type": "ButtonWidget",
+                    "name": "charm-bag/ChatGemOn",
+                    "fields": {
+                        "rect": {"x": -9999, "y": -9999},
+                        "filename": "lobby\\final\\chatgem",
+                        "normalFrame": 1,
+                        "hoveredFrame": 1,
+                        "pressedFrame": 1,
+                        "sound": "cursor_menu_select_hd",
+                    },
+                },
+                {
                     "type": "InventoryGridWidget",
                     "name": "charm-bag/InventoryGrid",
                     "fields": {
@@ -414,14 +440,14 @@ def main() -> None:
         },
     )
 
-    # 3. Stock PlayerInventory left-edge toggle arrow (symmetrical mirror of Character Sheet's Advanced Stats arrow)
+    # 3. Stock PlayerInventory left-edge toggle arrow (1:1 pixel-identical mirror of Character Sheet's Advanced Stats button)
     write_json(
         MPQ_SRC / "data/global/ui/layouts/charm-bag/InventoryButtonhd.json",
         {
             "type": "ImageWidget",
             "name": "charm-bag/InventoryButton",
             "fields": {
-                "rect": {"x": 3, "y": 672, "width": 54, "height": 141},
+                "rect": {"x": 2, "y": 664, "width": 60, "height": 164},
                 "filename": "d2rloader/charm-bag/button_mold",
             },
             "children": [
@@ -429,14 +455,15 @@ def main() -> None:
                     "type": "ButtonWidget",
                     "name": "charm-bag/ToggleButton",
                     "fields": {
-                        "rect": {"x": 1, "y": 39},
+                        "rect": {"x": 2, "y": 47},
                         "filename": "d2rloader/charm-bag/charmbag_button",
                         "normalFrame": 0,
                         "pressedFrame": 1,
+                        "disabledFrame": 2,
                         "hoveredFrame": 3,
                         "sound": "cursor_menu_select_hd",
                         "onClickMessage": "PanelManager:TogglePanel:charm-bag/CharmBagPanel",
-                        "pressLabelOffset": {"x": -1, "y": 1},
+                        "pressLabelOffset": {"x": 0, "y": 2},
                         "tooltipString": "@charm-bag:CharmBagButtonTooltip",
                     },
                 }
@@ -480,18 +507,38 @@ def main() -> None:
         },
     )
 
-    # 5. Generate sprites via tools/art_gen.py and write HD + lowend pairs
+    # 5. Generate sprites via tools/art_gen.py + native mirrored AdvancedStats button/housing
     spr_dir = MPQ_SRC / "data/hd/global/ui/d2rloader/charm-bag"
     interior = make_charmbag_interior(seed=101)
     ctrl_bg = make_charmbag_controller_bg(seed=202)
-    mold = make_button_mold(seed=901)
-    btn = make_charmbag_button(seed=909)
+
+    # 1:1 mirrored native Character Sheet AdvancedStats filigree housing (60x164) with feathered top/bottom edges
+    ref_dir = Path(__file__).resolve().parent / "ref_textures"
+    mold = Image.open(ref_dir / "advancedstats_housing.png").convert("RGBA").transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    mpx = mold.load()
+    feather = 6
+    for y in range(feather):
+        alpha_scale = (y + 1) / float(feather + 1)
+        for x in range(mold.width):
+            r, g, b, a = mpx[x, y]
+            mpx[x, y] = (r, g, b, int(round(a * alpha_scale)))
+            by = mold.height - 1 - y
+            r2, g2, b2, a2 = mpx[x, by]
+            mpx[x, by] = (r2, g2, b2, int(round(a2 * alpha_scale)))
+
+    # 1:1 mirrored native AdvancedStatsButton (200x68, 4 frames of 50x68 flipped horizontally per frame)
+    raw_btn = Image.open(ref_dir / "advancedstatsbutton.png").convert("RGBA")
+    fw = raw_btn.width // 4
+    btn = Image.new("RGBA", raw_btn.size, (0, 0, 0, 0))
+    for i in range(4):
+        fr = raw_btn.crop((i * fw, 0, (i + 1) * fw, raw_btn.height)).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        btn.paste(fr, (i * fw, 0))
 
     expected_sprites = {
         "charmbag_interior": ((1034, 1304), 1),
         "charmbag_controller_bg": ((1305, 1409), 1),
-        "button_mold": ((54, 141), 1),
-        "charmbag_button": ((208, 60), 4),
+        "button_mold": ((60, 164), 1),
+        "charmbag_button": ((200, 68), 4),
     }
 
     BUILD.mkdir(parents=True, exist_ok=True)
