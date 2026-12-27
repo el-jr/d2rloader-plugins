@@ -202,6 +202,19 @@ def render_sculpted_eye(is_open: bool, state: str) -> Image.Image:
                 fill=255,
             )
 
+    # Auto-center the glyph mask dead-center in the 72x72 cavity (exact pixel center, plus pressed nudge)
+    bbox = mask.getbbox()
+    if bbox:
+        bx0, by0, bx1, by1 = bbox
+        target_cx = W * 0.5 + (ss * 0.6 if state == "pressed" else 0.0)
+        target_cy = H * 0.5 + (ss * 1.2 if state == "pressed" else 0.0)
+        shift_x = int(round(target_cx - (bx0 + bx1) * 0.5))
+        shift_y = int(round(target_cy - (by0 + by1) * 0.5))
+        if shift_x != 0 or shift_y != 0:
+            centered = Image.new("L", (W, H), 0)
+            centered.paste(mask, (shift_x, shift_y))
+            mask = centered
+
     # Multi-scale heightmaps for crisp dark-embroidered metallic beveling (matching AutoMap & QuestLog)
     h_tight = mask.filter(ImageFilter.GaussianBlur(radius=ss * 0.85))
     h_broad = mask.filter(ImageFilter.GaussianBlur(radius=ss * 1.95))

@@ -20,7 +20,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "show-items-button",
 	.name        = "Show Items HUD Button",
-	.version     = "2.1.1",
+	.version     = "2.1.2",
 	.author      = "Juni",
 	.description = "Replaces the HUD Party button with an interactive Show Items toggle indicator.",
 	.flags       = D2RL::PluginFlags::Client,
