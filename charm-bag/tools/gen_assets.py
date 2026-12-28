@@ -493,6 +493,15 @@ def main() -> None:
                     },
                 },
                 {
+                    "type": "ImageWidget",
+                    "name": "charm-bag/ControllerChatGem",
+                    "fields": {
+                        "rect": {"x": 602, "y": 488, "scale": 0.79},
+                        "filename": "lobby\\final\\chatgem",
+                        "frame": 1,
+                    },
+                },
+                {
                     "type": "InventoryGridWidget",
                     "name": "charm-bag/InventoryGrid",
                     "fields": {
@@ -501,6 +510,20 @@ def main() -> None:
                         "cellSize": "$ItemCellSize",
                         "gemSocketFilename": "PANEL\\gemsocket",
                         "navigation": {"right": {"panelBoundary": True}},
+                    },
+                },
+                {
+                    "type": "TextBoxWidget",
+                    "name": "charm-bag/HoldHint",
+                    "fields": {
+                        "rect": {"x": 0, "y": 1500, "width": 750, "height": 103},
+                        "style": {
+                            "fontColor": "$FontColorLightGray",
+                            "pointSize": "$MediumFontSize",
+                            "spacing": {"leading": 1.2, "kerning": 0.95},
+                            "alignment": {"h": "right", "v": "center"},
+                            "dropShadow": "$DefaultDropShadow",
+                        },
                     },
                 },
             ],
