@@ -24,7 +24,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "stash-dropdown",
 	.name        = "Stash Dropdown",
-	.version     = "1.3.1",
+	.version     = "1.3.2",
 	.author      = "Juni",
 	.description = "Scrollable gothic dropdown menu and right-click tab renaming for D2RLoader shared stash pages.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -901,17 +901,7 @@ void restoreControllerLegend() {
 
 void syncCtrlHintPanel() {
 	if (!g_panels || !g_widgets || g_ctrlHintPanelHandle == D2RL::Panels::InvalidHandle) return;
-	bool cursorOnInventory = false;
-	if (!g_dropdownOpen && g_bankBgUiBox.valid && g_input && g_input->getInputState) {
-		D2RL::Input::InputState is {};
-		is.structSize = D2RL::Input::InputStateSize;
-		if (g_input->getInputState(g_ctx, &is) == D2RL::Input::Result::Success) {
-			if (is.uiX > (g_bankBgUiBox.x + g_bankBgUiBox.w)) {
-				cursorOnInventory = true;
-			}
-		}
-	}
-	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen && !cursorOnInventory;
+	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen;
 	if (!wantOpen) {
 		restoreControllerLegend();
 		if (g_ctrlHintOpen) {
