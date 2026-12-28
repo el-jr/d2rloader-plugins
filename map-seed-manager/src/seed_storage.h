@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <random>
 #include <sstream>
 #include <string>
@@ -38,6 +39,7 @@ struct RecentSeed {
 	uint32_t    seed = 0;
 	std::string lastChar;
 	std::string difficulty;
+	int64_t     timestamp = 0;
 };
 
 struct CharacterInfo {
@@ -390,7 +392,8 @@ public:
 		for (size_t i = 0; i < recent.size(); ++i) {
 			os << "    {\"seed\": " << recent[i].seed
 			   << ", \"lastChar\": \"" << EscapeJson(recent[i].lastChar) << "\""
-			   << ", \"difficulty\": \"" << EscapeJson(recent[i].difficulty) << "\"}"
+			   << ", \"difficulty\": \"" << EscapeJson(recent[i].difficulty) << "\""
+			   << ", \"timestamp\": " << recent[i].timestamp << "}"
 			   << (i + 1 < recent.size() ? "," : "") << "\n";
 		}
 		os << "  ]\n}\n";
@@ -438,6 +441,19 @@ public:
 			return true;
 		};
 
+		auto parseI64Field = [](const std::string& obj, const char* key, int64_t& val) -> bool {
+			std::string pat = std::string("\"") + key + "\"";
+			auto k = obj.find(pat);
+			if (k == std::string::npos) return false;
+			auto colon = obj.find(':', k + pat.size());
+			if (colon == std::string::npos) return false;
+			char* endPtr = nullptr;
+			long long v = std::strtoll(obj.c_str() + colon + 1, &endPtr, 10);
+			if (endPtr == obj.c_str() + colon + 1) return false;
+			val = static_cast<int64_t>(v);
+			return true;
+		};
+
 		auto parseArray = [&](const char* arrKey, bool isFav) {
 			std::string pat = std::string("\"") + arrKey + "\"";
 			auto k = text.find(pat);
@@ -458,7 +474,9 @@ public:
 					if (isFav) {
 						favorites.push_back({ s, parseStringField(obj, "title"), diff });
 					} else {
-						recent.push_back({ s, parseStringField(obj, "lastChar"), diff });
+						int64_t ts = 0;
+						parseI64Field(obj, "timestamp", ts);
+						recent.push_back({ s, parseStringField(obj, "lastChar"), diff, ts });
 					}
 				}
 				pos = cb + 1;
@@ -506,7 +524,7 @@ public:
 		recent.erase(
 			std::remove_if(recent.begin(), recent.end(), [seed](const RecentSeed& r) { return r.seed == seed; }),
 			recent.end());
-		recent.insert(recent.begin(), { seed, charName, difficulty });
+		recent.insert(recent.begin(), { seed, charName, difficulty, static_cast<int64_t>(std::time(nullptr)) });
 		if (recent.size() > maxRecent) {
 			recent.resize(maxRecent);
 		}

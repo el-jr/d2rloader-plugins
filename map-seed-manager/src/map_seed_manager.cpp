@@ -22,7 +22,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.6.14",
+	.version     = "3.10.4",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -99,6 +99,24 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
         "pressedFrame": 2,
         "disabledFrame": 3,
         "sound": "cursor_select"
+      }
+    },
+    {
+      "type": "ImageWidget",
+      "name": "RerollFocusRing",
+      "fields": {
+        "rect": { "x": -14, "y": -16, "width": 94, "height": 94 },
+        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "visible": false
+      }
+    },
+    {
+      "type": "ImageWidget",
+      "name": "SeedsFocusRing",
+      "fields": {
+        "rect": { "x": 90, "y": -16, "width": 94, "height": 94 },
+        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "visible": false
       }
     }
   ]
@@ -654,17 +672,114 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
         },
         {
           "type": "TextBoxWidget",
-          "name": "ControllerHints",
+          "name": "Row0Time",
           "fields": {
-            "rect": { "x": 76, "y": 722, "width": 1666, "height": 22 },
-            "text": "A: Use   |   X: Quick Save   |   Y: Del   |   LB/RB: Char   |   View: Favs/Recent   |   B: Close",
-            "style": {
-              "fontFace": "Formal",
-              "pointSize": 20,
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorGoldYellow",
-              "dropShadow": "$DefaultDropShadow"
+            "rect": { "x": 1518, "y": 313, "width": 182, "height": 52 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 20, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row1Time",
+          "fields": {
+            "rect": { "x": 1518, "y": 395, "width": 182, "height": 52 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 20, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row2Time",
+          "fields": {
+            "rect": { "x": 1518, "y": 477, "width": 182, "height": 52 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 20, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row3Time",
+          "fields": {
+            "rect": { "x": 1518, "y": 559, "width": 182, "height": 52 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 20, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "Row4Time",
+          "fields": {
+            "rect": { "x": 1518, "y": 641, "width": 182, "height": 52 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 20, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "ButtonWidget",
+          "name": "ModalFocusTrap",
+          "fields": {
+            "rect": { "x": 0, "y": 0, "width": 1, "height": 1 },
+            "navigation": {
+              "up": { "panelBoundary": true },
+              "down": { "panelBoundary": true },
+              "left": { "panelBoundary": true },
+              "right": { "panelBoundary": true }
             }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphLT",
+          "fields": {
+            "rect": { "x": 68, "y": 118, "width": 64, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphRT",
+          "fields": {
+            "rect": { "x": 1686, "y": 118, "width": 64, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphRB",
+          "fields": {
+            "rect": { "x": 1700, "y": 216, "width": 64, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphRowA",
+          "fields": {
+            "rect": { "x": 1126, "y": 307, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphRowX",
+          "fields": {
+            "rect": { "x": 1316, "y": 307, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphRowY",
+          "fields": {
+            "rect": { "x": 1506, "y": 307, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         },
         {
@@ -698,6 +813,24 @@ static constexpr char kSeedModalLayoutJson[] = R"json({
             "textColor": "$LightButtonTextColor",
             "onClickMessage": "PanelManager:ClosePanel:map-seed-manager/SeedModal",
             "sound": "cursor_close_window_hd"
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphTab",
+          "fields": {
+            "rect": { "x": 578, "y": 884, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphClose",
+          "fields": {
+            "rect": { "x": 1184, "y": 884, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
           }
         }
       ]
@@ -748,6 +881,29 @@ ControllerInput::Poller g_controller;
 bool                    g_controllerActiveInModal = false;
 bool                    g_focusModalOnBind        = false;
 int                     g_selectedRow             = 0;
+bool                    g_presetPickerOpen        = false;
+int                     g_presetPage              = 0;
+int                     g_presetRow               = 0;
+std::string             g_editingDiff;
+
+static constexpr const char* kSeedNamePresets[] = {
+	"Fast LK",
+	"Fast Meph",
+	"Fast Andy",
+	"Fast Andy + Meph",
+	"Fast Tist",
+	"Fast Countess",
+	"Fast Pindle / Eldritch",
+	"Fast Ancient Tunnels",
+	"Fast Pit",
+	"Fast Travincal",
+	"Fast Chaos",
+	"Fast Baal",
+	"Fast Cows",
+	"Fast Stony Tomb",
+	"Fast Summoner",
+};
+static constexpr int kSeedNamePresetCount = static_cast<int>(sizeof(kSeedNamePresets) / sizeof(kSeedNamePresets[0]));
 
 std::atomic<bool> g_inGame { false };
 std::atomic<bool> g_stopping { false };
@@ -760,8 +916,14 @@ uint64_t          g_lastSyncFrame = 0;
 uint64_t          g_postExitRescanFrame = 0;
 
 bool g_modalOpened   = false;
+bool g_barShown      = false;
 bool g_barNeedsSync  = false;
 bool g_modalNeedsSync = false;
+int  g_lastIsController = -1;
+int  g_modeSwitchResyncTicks = 0;
+std::atomic<int> g_seedBarFocusSlot { -1 }; // -1 = none, 0 = Reroll, 1 = Map Seeds
+std::atomic<uint64_t> g_suppressSettingsUntilMs { 0 };
+std::atomic<bool>     g_allowInternalSettingsOpen { false };
 
 bool g_alwaysGenNewMaps      = false;
 bool g_keepMapsPerDifficulty = false;
@@ -961,7 +1123,9 @@ static void RequestSetAlwaysGenNewMaps(const D2RL::PluginContext* ctx, bool desi
 		g_toggleApplyStage        = 2;
 		g_toggleApplyTicks        = 0;
 		g_toggleApplyVisibleTicks = 0;
+		g_allowInternalSettingsOpen.store(true, std::memory_order_release);
 		DispatchAction(ctx, "PanelManager", "OpenPanel", "D2RLoaderSettingsPanel");
+		g_allowInternalSettingsOpen.store(false, std::memory_order_release);
 	}
 }
 
@@ -1077,6 +1241,10 @@ static std::string TruncateText(const std::string& s, size_t maxLen) {
 
 static void UpdateTitleDisplay(const D2RL::PluginContext* ctx) noexcept {
 	if (!g_modalOpened || g_modalWidget == D2RL::Widgets::InvalidHandle) return;
+	if (g_presetPickerOpen) {
+		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
+		return;
+	}
 	std::string draft;
 	{
 		std::lock_guard<std::mutex> lock(g_titleMutex);
@@ -1125,6 +1293,9 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	}
 	if (freshlyBound) {
 		BindBarEvents(ctx);
+		const int slot = g_seedBarFocusSlot.load(std::memory_order_acquire);
+		SetVisible(ctx, g_barWidget, "RerollFocusRing", slot == 0);
+		SetVisible(ctx, g_barWidget, "SeedsFocusRing",  slot == 1);
 		g_lastShownRerollOn   = -1;
 		g_lastShownSeedsSaved = -1;
 	}
@@ -1167,6 +1338,71 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 		: "Generate New Map Layouts: OFF\nKeeps current offline map layout\nClick to turn ON";
 	SetTooltip(ctx, g_barWidget, "RerollBtnOn", rerollTip);
 	SetTooltip(ctx, g_barWidget, "RerollBtnOff", rerollTip);
+
+	if (g_presetPickerOpen) {
+		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
+		if (g_presetPage >= totalPresetPages) g_presetPage = totalPresetPages - 1;
+		if (g_presetPage < 0) g_presetPage = 0;
+		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
+		if (g_presetRow >= rowsOnPresetPage) g_presetRow = rowsOnPresetPage - 1;
+		if (g_presetRow < 0) g_presetRow = 0;
+
+		char hdr[128] {};
+		std::snprintf(hdr, sizeof(hdr), "Select Preset Name (%d/%d)  -  A: Apply  |  B: Back",
+			g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "CurrentInfo", hdr);
+		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
+		SetVisible(ctx, g_modalWidget, "SaveFavBtn", false);
+		SetVisible(ctx, g_modalWidget, "TabToggleBtn", false);
+
+		char pBuf[64] {};
+		std::snprintf(pBuf, sizeof(pBuf), "Presets %d / %d", g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "PageLabel", pBuf);
+
+		for (int r = 0; r < kRowsPerPage; ++r) {
+			char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
+			std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
+			std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
+			std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
+			std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
+			std::snprintf(useName, sizeof(useName), "Row%dUse", r);
+			std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
+			std::snprintf(delName, sizeof(delName), "Row%dDel", r);
+
+			const int idx = g_presetPage * kRowsPerPage + r;
+			const bool hasItem = (idx < kSeedNamePresetCount);
+			SetVisible(ctx, g_modalWidget, lblName, hasItem);
+			SetVisible(ctx, g_modalWidget, seedName, false);
+			SetVisible(ctx, g_modalWidget, gemOffName, hasItem);
+			SetVisible(ctx, g_modalWidget, gemOnName, false);
+			SetVisible(ctx, g_modalWidget, useName, hasItem);
+			SetVisible(ctx, g_modalWidget, editName, false);
+			SetVisible(ctx, g_modalWidget, delName, false);
+			char timeName[16] {};
+			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
+			SetVisible(ctx, g_modalWidget, timeName, false);
+			if (hasItem) {
+				SetLabel(ctx, g_modalWidget, lblName, kSeedNamePresets[idx]);
+			}
+		}
+
+		const int rowY = 307 + g_presetRow * 82;
+		SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_presetRow * 82, 1614, 70);
+		SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
+		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
+		return;
+	}
+
+	SetVisible(ctx, g_modalWidget, "SaveFavBtn", true);
+	SetVisible(ctx, g_modalWidget, "TabToggleBtn", true);
 
 	const auto* ch = CurrentChar();
 	if (ch == nullptr) {
@@ -1222,7 +1458,7 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 			g_focusModalOnBind = false;
 			if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
 				D2RL::Widgets::WidgetHandle focusH = D2RL::Widgets::InvalidHandle;
-				if (g_widgets->findWidget(ctx, g_modalWidget, "CloseBtn", &focusH) == D2RL::Widgets::Result::Success &&
+				if (g_widgets->findWidget(ctx, g_modalWidget, "ModalFocusTrap", &focusH) == D2RL::Widgets::Result::Success &&
 				    focusH != D2RL::Widgets::InvalidHandle) {
 					(void)g_widgets->focusWidget(ctx, focusH);
 				}
@@ -1230,6 +1466,71 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 		}
 	}
 	g_modalNeedsSync = false;
+
+	if (g_presetPickerOpen) {
+		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
+		if (g_presetPage >= totalPresetPages) g_presetPage = totalPresetPages - 1;
+		if (g_presetPage < 0) g_presetPage = 0;
+		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
+		if (g_presetRow >= rowsOnPresetPage) g_presetRow = rowsOnPresetPage - 1;
+		if (g_presetRow < 0) g_presetRow = 0;
+
+		char hdr[128] {};
+		std::snprintf(hdr, sizeof(hdr), "Select Preset Name (%d/%d)  -  A: Apply  |  B: Back",
+			g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "CurrentInfo", hdr);
+		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
+		SetVisible(ctx, g_modalWidget, "SaveFavBtn", false);
+		SetVisible(ctx, g_modalWidget, "TabToggleBtn", false);
+
+		char pBuf[64] {};
+		std::snprintf(pBuf, sizeof(pBuf), "Presets %d / %d", g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "PageLabel", pBuf);
+
+		for (int r = 0; r < kRowsPerPage; ++r) {
+			char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
+			std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
+			std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
+			std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
+			std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
+			std::snprintf(useName, sizeof(useName), "Row%dUse", r);
+			std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
+			std::snprintf(delName, sizeof(delName), "Row%dDel", r);
+
+			const int idx = g_presetPage * kRowsPerPage + r;
+			const bool hasItem = (idx < kSeedNamePresetCount);
+			SetVisible(ctx, g_modalWidget, lblName, hasItem);
+			SetVisible(ctx, g_modalWidget, seedName, false);
+			SetVisible(ctx, g_modalWidget, gemOffName, hasItem);
+			SetVisible(ctx, g_modalWidget, gemOnName, false);
+			SetVisible(ctx, g_modalWidget, useName, hasItem);
+			SetVisible(ctx, g_modalWidget, editName, false);
+			SetVisible(ctx, g_modalWidget, delName, false);
+			char timeName[16] {};
+			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
+			SetVisible(ctx, g_modalWidget, timeName, false);
+			if (hasItem) {
+				SetLabel(ctx, g_modalWidget, lblName, kSeedNamePresets[idx]);
+			}
+		}
+
+		const int rowY = 307 + g_presetRow * 82;
+		SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_presetRow * 82, 1614, 70);
+		SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
+		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
+		return;
+	}
+
+	SetVisible(ctx, g_modalWidget, "SaveFavBtn", true);
+	SetVisible(ctx, g_modalWidget, "TabToggleBtn", true);
 
 	const auto* ch = CurrentChar();
 	if (g_editingSeed != 0) {
@@ -1296,6 +1597,9 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 			SetVisible(ctx, g_modalWidget, useName, false);
 			SetVisible(ctx, g_modalWidget, editName, false);
 			SetVisible(ctx, g_modalWidget, delName, false);
+			char timeName[16] {};
+			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
+			SetVisible(ctx, g_modalWidget, timeName, false);
 			continue;
 		}
 
@@ -1332,6 +1636,32 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 		SetVisible(ctx, g_modalWidget, useName, true);
 		SetVisible(ctx, g_modalWidget, editName, true);
 		SetVisible(ctx, g_modalWidget, delName, !g_showRecent);
+		char timeName[16] {};
+		std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
+		if (g_showRecent) {
+			const int64_t ts = g_lib.recent[static_cast<size_t>(idx)].timestamp;
+			std::string tsStr = "--";
+			if (ts > 0) {
+				const time_t t = static_cast<time_t>(ts);
+				struct tm tmVal {};
+				if (localtime_s(&tmVal, &t) == 0) {
+					const time_t nowT = std::time(nullptr);
+					struct tm nowTm {};
+					char buf[32] {};
+					if (localtime_s(&nowTm, &nowT) == 0 &&
+					    tmVal.tm_year == nowTm.tm_year && tmVal.tm_yday == nowTm.tm_yday) {
+						std::strftime(buf, sizeof(buf), "%I:%M %p", &tmVal);
+					} else {
+						std::strftime(buf, sizeof(buf), "%b %d %H:%M", &tmVal);
+					}
+					tsStr = buf;
+				}
+			}
+			SetLabel(ctx, g_modalWidget, timeName, tsStr);
+			SetVisible(ctx, g_modalWidget, timeName, true);
+		} else {
+			SetVisible(ctx, g_modalWidget, timeName, false);
+		}
 	}
 
 	// Controller visual feedback (hidden for Mouse & Keyboard users until a controller is used)
@@ -1346,16 +1676,61 @@ static void UpdateSeedModalUi(const D2RL::PluginContext* ctx) noexcept {
 		if (g_selectedRow < 0) g_selectedRow = 0;
 	}
 
-	if (g_controllerActiveInModal) {
-		SetVisible(ctx, g_modalWidget, "ControllerHints", true);
+	auto setGlyph = [&](const char* widgetName, D2RL::Input::ControllerButton btn, const char* fallback) {
+		char buf[64] = {};
+		uint32_t req = 0;
+		if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetGlyphTextFieldEnd) &&
+		    g_widgets->getGlyphText != nullptr &&
+		    g_widgets->getGlyphText(ctx, btn, buf, sizeof(buf), &req) == D2RL::Widgets::Result::Success &&
+		    buf[0] != '\0') {
+			SetLabel(ctx, g_modalWidget, widgetName, buf);
+		} else {
+			SetLabel(ctx, g_modalWidget, widgetName, fallback);
+		}
+	};
+
+	const bool showCtrl = g_cfgControllerEnabled && (g_controllerActiveInModal || g_lastIsController == 1);
+	if (showCtrl) {
+		setGlyph("CtrlGlyphLT",    D2RL::Input::ControllerButton::LeftTrigger,  "LT");
+		setGlyph("CtrlGlyphRT",    D2RL::Input::ControllerButton::RightTrigger, "RT");
+		setGlyph("CtrlGlyphRB",    D2RL::Input::ControllerButton::RightBumper,  "RB");
+		setGlyph("CtrlGlyphRowA",  D2RL::Input::ControllerButton::A,            "A");
+		setGlyph("CtrlGlyphRowX",  D2RL::Input::ControllerButton::X,            "X");
+		setGlyph("CtrlGlyphRowY",  D2RL::Input::ControllerButton::Y,            "Y");
+		setGlyph("CtrlGlyphTab",   D2RL::Input::ControllerButton::Select,       "View");
+		setGlyph("CtrlGlyphClose", D2RL::Input::ControllerButton::B,            "B");
+
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",    true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",    true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",    true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
+
 		if (rowsOnPage > 0) {
+			const int rowY = 307 + g_selectedRow * 82;
 			SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_selectedRow * 82, 1614, 70);
+			SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
+			SetRect(ctx, g_modalWidget, "CtrlGlyphRowX", 1316, rowY, 56, 48);
+			SetRect(ctx, g_modalWidget, "CtrlGlyphRowY", 1506, rowY, 56, 48);
 			SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", true);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", true);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", true);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", !g_showRecent);
 		} else {
 			SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", false);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", false);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
 		}
 	} else {
-		SetVisible(ctx, g_modalWidget, "ControllerHints", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",    false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",    false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",    false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY",  false);
 		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", false);
 	}
 }
@@ -1459,6 +1834,24 @@ static void CloseSeedModal(const D2RL::PluginContext* ctx) noexcept {
 	g_editingSeed = 0;
 	g_controllerActiveInModal = false;
 	g_focusModalOnBind = false;
+	g_presetPickerOpen = false;
+
+	// Restore native controller focus back to MainMenuPanel so D-Pad/stick navigation resumes immediately.
+	if (g_lastIsController == 1 &&
+	    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
+		D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
+		    mainMenu != D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::WidgetHandle targetH = D2RL::Widgets::InvalidHandle;
+			if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
+			    targetH == D2RL::Widgets::InvalidHandle) {
+				g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
+			}
+			if (targetH != D2RL::Widgets::InvalidHandle) {
+				(void)g_widgets->focusWidget(ctx, targetH);
+			}
+		}
+	}
 }
 
 static void OpenSeedModal(const D2RL::PluginContext* ctx, bool fromController) noexcept {
@@ -1471,6 +1864,9 @@ static void OpenSeedModal(const D2RL::PluginContext* ctx, bool fromController) n
 	UpdateSeedBarUi(ctx);
 	g_editingSeed = 0;
 	g_selectedRow = 0;
+	g_presetPickerOpen = false;
+	g_presetPage = 0;
+	g_presetRow = 0;
 	g_controllerActiveInModal = fromController;
 	g_focusModalOnBind = fromController;
 	{
@@ -1487,6 +1883,71 @@ static void OpenSeedModal(const D2RL::PluginContext* ctx, bool fromController) n
 }
 
 static void PerformQuickSaveCurrentSeed(const D2RL::PluginContext* ctx) noexcept {
+	if (g_presetPickerOpen) {
+		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
+		if (g_presetPage >= totalPresetPages) g_presetPage = totalPresetPages - 1;
+		if (g_presetPage < 0) g_presetPage = 0;
+		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
+		if (g_presetRow >= rowsOnPresetPage) g_presetRow = rowsOnPresetPage - 1;
+		if (g_presetRow < 0) g_presetRow = 0;
+
+		char hdr[128] {};
+		std::snprintf(hdr, sizeof(hdr), "Select Preset Name (%d/%d)  -  A: Apply  |  B: Back",
+			g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "CurrentInfo", hdr);
+		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
+		SetVisible(ctx, g_modalWidget, "SaveFavBtn", false);
+		SetVisible(ctx, g_modalWidget, "TabToggleBtn", false);
+
+		char pBuf[64] {};
+		std::snprintf(pBuf, sizeof(pBuf), "Presets %d / %d", g_presetPage + 1, totalPresetPages);
+		SetLabel(ctx, g_modalWidget, "PageLabel", pBuf);
+
+		for (int r = 0; r < kRowsPerPage; ++r) {
+			char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
+			std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
+			std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
+			std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
+			std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
+			std::snprintf(useName, sizeof(useName), "Row%dUse", r);
+			std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
+			std::snprintf(delName, sizeof(delName), "Row%dDel", r);
+
+			const int idx = g_presetPage * kRowsPerPage + r;
+			const bool hasItem = (idx < kSeedNamePresetCount);
+			SetVisible(ctx, g_modalWidget, lblName, hasItem);
+			SetVisible(ctx, g_modalWidget, seedName, false);
+			SetVisible(ctx, g_modalWidget, gemOffName, hasItem);
+			SetVisible(ctx, g_modalWidget, gemOnName, false);
+			SetVisible(ctx, g_modalWidget, useName, hasItem);
+			SetVisible(ctx, g_modalWidget, editName, false);
+			SetVisible(ctx, g_modalWidget, delName, false);
+			char timeName[16] {};
+			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
+			SetVisible(ctx, g_modalWidget, timeName, false);
+			if (hasItem) {
+				SetLabel(ctx, g_modalWidget, lblName, kSeedNamePresets[idx]);
+			}
+		}
+
+		const int rowY = 307 + g_presetRow * 82;
+		SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_presetRow * 82, 1614, 70);
+		SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
+		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", rowsOnPresetPage > 0);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",   true);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
+		return;
+	}
+
+	SetVisible(ctx, g_modalWidget, "SaveFavBtn", true);
+	SetVisible(ctx, g_modalWidget, "TabToggleBtn", true);
+
 	const auto* ch = CurrentChar();
 	if (ch == nullptr || ch->seed == 0) return;
 	const auto* existing = g_lib.FindFavorite(ch->seed);
@@ -1528,17 +1989,104 @@ static void DelRowInModal(const D2RL::PluginContext* ctx, int row) noexcept {
 	}
 }
 
+static void SetSeedBarFocusSlot(const D2RL::PluginContext* ctx, int slot) noexcept {
+	const int prev = g_seedBarFocusSlot.exchange(slot, std::memory_order_acq_rel);
+	if (prev == slot && slot == -1) return;
+	if (g_barWidget != D2RL::Widgets::InvalidHandle) {
+		SetVisible(ctx, g_barWidget, "RerollFocusRing", slot == 0);
+		SetVisible(ctx, g_barWidget, "SeedsFocusRing",  slot == 1);
+	}
+}
+
+static bool IsTzBarRingVisible(const D2RL::PluginContext* ctx) noexcept {
+	if (!g_widgets || !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetStateFieldEnd)) return false;
+	D2RL::Widgets::WidgetHandle tzBar = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(ctx, "terror-zone-manager/TzBar", &tzBar) != D2RL::Widgets::Result::Success ||
+	    tzBar == D2RL::Widgets::InvalidHandle) {
+		return false;
+	}
+	D2RL::Widgets::WidgetHandle ring = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findWidget(ctx, tzBar, "TzFocusRing", &ring) == D2RL::Widgets::Result::Success &&
+	    ring != D2RL::Widgets::InvalidHandle) {
+		D2RL::Widgets::State st {};
+		if (g_widgets->getWidgetState(ctx, ring, &st) == D2RL::Widgets::Result::Success && st.visible) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
-	if (!g_cfgControllerEnabled || !g_controller.IsAvailable()) return;
+	if (!g_cfgControllerEnabled || !g_controller.IsAvailable()) {
+		SetSeedBarFocusSlot(ctx, -1);
+		return;
+	}
+
+	// Check whether D2R's native controller focus is currently on D2RLoaderSettingsButton
+	bool onSettingsBtn = false;
+	if (!g_modalOpened && g_lastIsController == 1 &&
+	    g_barWidget != D2RL::Widgets::InvalidHandle &&
+	    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetUiFocusFieldEnd)) {
+		D2RL::Widgets::UiFocus focus {};
+		focus.structSize = D2RL::Widgets::UiFocusSize;
+		if (g_widgets->getUiFocus(ctx, &focus) == D2RL::Widgets::Result::Success &&
+		    (focus.focused.flags & D2RL::Widgets::FocusPresent) != 0 &&
+		    std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0) {
+			onSettingsBtn = true;
+		}
+	}
+	if (!onSettingsBtn) {
+		SetSeedBarFocusSlot(ctx, -1);
+	}
+
 	if (!g_controller.Poll(g_lastSyncFrame) || !g_controller.AnyPressed()) return;
 
 	if (!g_modalOpened) {
 		if (g_keepMapsPerDifficulty) {
+			SetSeedBarFocusSlot(ctx, -1);
 			return;
+		}
+		if (onSettingsBtn) {
+			const int slot = g_seedBarFocusSlot.load(std::memory_order_acquire);
+			if (slot == -1) {
+				if (g_controller.Pressed(ControllerInput::kBtnDpadRight) && !IsTzBarRingVisible(ctx)) {
+					SetSeedBarFocusSlot(ctx, 0);
+					return;
+				}
+			} else if (slot == 0) {
+				if (g_controller.Pressed(ControllerInput::kBtnDpadRight)) {
+					SetSeedBarFocusSlot(ctx, 1);
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) ||
+				           g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
+				           g_controller.Pressed(ControllerInput::kBtnB)) {
+					SetSeedBarFocusSlot(ctx, -1);
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
+					g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
+					RequestSetAlwaysGenNewMaps(ctx, !g_alwaysGenNewMaps);
+					return;
+				}
+			} else if (slot == 1) {
+				if (g_controller.Pressed(ControllerInput::kBtnDpadLeft)) {
+					SetSeedBarFocusSlot(ctx, 0);
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
+				           g_controller.Pressed(ControllerInput::kBtnB)) {
+					SetSeedBarFocusSlot(ctx, -1);
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
+					g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
+					SetSeedBarFocusSlot(ctx, -1);
+					OpenSeedModal(ctx, true);
+					return;
+				}
+			}
 		}
 		if (g_controller.Pressed(ControllerInput::kBtnLeftThumb)) {
 			RequestSetAlwaysGenNewMaps(ctx, !g_alwaysGenNewMaps);
 		} else if (g_controller.Pressed(ControllerInput::kBtnRightThumb)) {
+			SetSeedBarFocusSlot(ctx, -1);
 			OpenSeedModal(ctx, true);
 		}
 		return;
@@ -1547,6 +2095,48 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 	if (!g_controllerActiveInModal) {
 		g_controllerActiveInModal = true;
 		g_modalNeedsSync = true;
+	}
+
+	if (g_presetPickerOpen) {
+		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
+		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
+		if (g_controller.Pressed(ControllerInput::kBtnB)) {
+			g_presetPickerOpen = false;
+			g_editingSeed = 0;
+			UpdateSeedModalUi(ctx);
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp)) {
+			if (rowsOnPresetPage > 0) {
+				g_presetRow = (g_presetRow - 1 + rowsOnPresetPage) % rowsOnPresetPage;
+				UpdateSeedModalUi(ctx);
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadDown)) {
+			if (rowsOnPresetPage > 0) {
+				g_presetRow = (g_presetRow + 1) % rowsOnPresetPage;
+				UpdateSeedModalUi(ctx);
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) || g_controller.Pressed(ControllerInput::kBtnLeftTrigger)) {
+			if (g_presetPage > 0) {
+				--g_presetPage;
+				g_presetRow = 0;
+				UpdateSeedModalUi(ctx);
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadRight) || g_controller.Pressed(ControllerInput::kBtnRightTrigger)) {
+			if (g_presetPage + 1 < totalPresetPages) {
+				++g_presetPage;
+				g_presetRow = 0;
+				UpdateSeedModalUi(ctx);
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
+			const int idx = g_presetPage * kRowsPerPage + g_presetRow;
+			if (idx >= 0 && idx < kSeedNamePresetCount && g_editingSeed != 0) {
+				g_lib.UpsertFavorite(g_editingSeed, kSeedNamePresets[idx], g_editingDiff);
+			}
+			g_presetPickerOpen = false;
+			g_editingSeed = 0;
+			UpdateSeedBarUi(ctx);
+			UpdateSeedModalUi(ctx);
+		}
+		return;
 	}
 
 	if (g_controller.Pressed(ControllerInput::kBtnB)) {
@@ -1582,20 +2172,22 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 			g_selectedRow = 0;
 			UpdateSeedModalUi(ctx);
 		}
-	} else if (g_controller.Pressed(ControllerInput::kBtnLeftShoulder)) {
+	} else if (g_controller.Pressed(ControllerInput::kBtnLeftTrigger) || g_controller.Pressed(ControllerInput::kBtnLeftShoulder)) {
 		if (!g_chars.empty()) {
 			g_charIndex = (g_charIndex - 1 + static_cast<int>(g_chars.size())) % static_cast<int>(g_chars.size());
 			g_editingSeed = 0;
 			UpdateSeedBarUi(ctx);
 			UpdateSeedModalUi(ctx);
 		}
-	} else if (g_controller.Pressed(ControllerInput::kBtnRightShoulder)) {
+	} else if (g_controller.Pressed(ControllerInput::kBtnRightTrigger)) {
 		if (!g_chars.empty()) {
 			g_charIndex = (g_charIndex + 1) % static_cast<int>(g_chars.size());
 			g_editingSeed = 0;
 			UpdateSeedBarUi(ctx);
 			UpdateSeedModalUi(ctx);
 		}
+	} else if (g_controller.Pressed(ControllerInput::kBtnRightShoulder)) {
+		PerformQuickSaveCurrentSeed(ctx);
 	} else if (g_controller.Pressed(ControllerInput::kBtnBack)) {
 		g_showRecent = !g_showRecent;
 		g_page = 0;
@@ -1603,7 +2195,24 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 		g_editingSeed = 0;
 		UpdateSeedModalUi(ctx);
 	} else if (g_controller.Pressed(ControllerInput::kBtnX)) {
-		PerformQuickSaveCurrentSeed(ctx);
+		if (rowsOnPage > 0) {
+			const size_t idx = static_cast<size_t>(g_page * kRowsPerPage + g_selectedRow);
+			if (!g_showRecent && idx < g_lib.favorites.size()) {
+				g_editingSeed = g_lib.favorites[idx].seed;
+				g_editingDiff = g_lib.favorites[idx].difficulty;
+				g_presetPickerOpen = true;
+				g_presetPage = 0;
+				g_presetRow = 0;
+				UpdateSeedModalUi(ctx);
+			} else if (g_showRecent && idx < g_lib.recent.size()) {
+				g_editingSeed = g_lib.recent[idx].seed;
+				g_editingDiff = g_lib.recent[idx].difficulty;
+				g_presetPickerOpen = true;
+				g_presetPage = 0;
+				g_presetRow = 0;
+				UpdateSeedModalUi(ctx);
+			}
+		}
 	} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
 		if (rowsOnPage > 0) {
 			UseRowInModal(ctx, g_selectedRow);
@@ -1693,6 +2302,31 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 
 	if (g_resetHandles.exchange(false, std::memory_order_acq_rel)) {
 		ClearCachedWidgetHandles();
+		g_lastIsController = -1;
+		g_modeSwitchResyncTicks = 0;
+	}
+
+	// Detect live M&K <-> Controller input mode switches: D2R reloads panel layouts and
+	// recreates widgets from JSON, wiping runtime-bound Click event messages and handles.
+	if (D2RL::HasPanelServiceField(g_panels, D2RL::PanelServiceGetUiStateFieldEnd)) {
+		D2RL::Panels::UiState uiState {};
+		uiState.structSize = D2RL::Panels::UiStateSize;
+		if (g_panels->getUiState(ctx, &uiState) == D2RL::Panels::Result::Success) {
+			const int curController = (uiState.flags & D2RL::Panels::UiControllerInput) != 0 ? 1 : 0;
+			if (g_lastIsController != -1 && curController != g_lastIsController) {
+				ClearCachedWidgetHandles();
+				g_barNeedsSync = true;
+				g_modalNeedsSync = true;
+				g_modeSwitchResyncTicks = 6;
+			}
+			g_lastIsController = curController;
+		}
+	}
+	if (g_modeSwitchResyncTicks > 0) {
+		--g_modeSwitchResyncTicks;
+		ClearCachedWidgetHandles();
+		g_barNeedsSync = true;
+		g_modalNeedsSync = true;
 	}
 
 	// Complete deferred D2RLoaderSettingsPanel toggle sync after panel is visibly open & populated
@@ -1878,6 +2512,19 @@ static void __cdecl OnGameplayEvent(const D2RL::PluginContext* ctx, const D2RL::
 static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::SharedEvents::UiMessageEvent* event, void*) noexcept -> D2RL::SharedEvents::UiMessageAction {
 	if (ctx == nullptr || event == nullptr || event->target == nullptr || event->command == nullptr) {
 		return D2RL::SharedEvents::UiMessageAction::Continue;
+	}
+	if (g_modalOpenAtomic.load(std::memory_order_acquire) &&
+	    (std::strcmp(event->target, "CharacterSelect") == 0 ||
+	     std::strcmp(event->target, "MainMenuHD") == 0)) {
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
+	if (!g_allowInternalSettingsOpen.load(std::memory_order_acquire) &&
+	    (g_seedBarFocusSlot.load(std::memory_order_acquire) >= 0 ||
+	     GetTickCount64() < g_suppressSettingsUntilMs.load(std::memory_order_acquire)) &&
+	    std::strcmp(event->target, "PanelManager") == 0 &&
+	    std::strcmp(event->command, "OpenPanel") == 0 &&
+	    event->text != nullptr && std::strcmp(event->text, "D2RLoaderSettingsPanel") == 0) {
+		return D2RL::SharedEvents::UiMessageAction::Consume;
 	}
 	if (std::strcmp(event->target, "D2RLoaderSettingsPanelMessage") == 0) {
 		if (std::strcmp(event->command, "SetAlwaysGenerateNewMaps") == 0 ||
@@ -2066,7 +2713,9 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/seeds-unsaved-btn.sprite", BarButtonSprites::kSeedsUnsavedHi, sizeof(BarButtonSprites::kSeedsUnsavedHi)) ||
 	    !RegisterStaticResource(context, "data/hd/global/ui/d2rloader/map-seed-manager/seeds-unsaved-btn.lowend.sprite", BarButtonSprites::kSeedsUnsavedLo, sizeof(BarButtonSprites::kSeedsUnsavedLo)) ||
 	    !RegisterStaticResource(context, "data/global/ui/layouts/map-seed-manager/SeedBarhd.json", kSeedBarLayoutJson, sizeof(kSeedBarLayoutJson) - 1) ||
-	    !RegisterStaticResource(context, "data/global/ui/layouts/map-seed-manager/SeedModalhd.json", kSeedModalLayoutJson, sizeof(kSeedModalLayoutJson) - 1)) {
+	    !RegisterStaticResource(context, "data/global/ui/layouts/controller/map-seed-manager/SeedBarhd.json", kSeedBarLayoutJson, sizeof(kSeedBarLayoutJson) - 1) ||
+	    !RegisterStaticResource(context, "data/global/ui/layouts/map-seed-manager/SeedModalhd.json", kSeedModalLayoutJson, sizeof(kSeedModalLayoutJson) - 1) ||
+	    !RegisterStaticResource(context, "data/global/ui/layouts/controller/map-seed-manager/SeedModalhd.json", kSeedModalLayoutJson, sizeof(kSeedModalLayoutJson) - 1)) {
 		D2RL::LogError(context, "Map Seed Manager: failed to register UI layouts.");
 		return false;
 	}

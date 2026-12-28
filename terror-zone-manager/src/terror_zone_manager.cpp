@@ -11,6 +11,7 @@
 #include <D2RLPlugin/widgets.h>
 
 #include "tz_engine.h"
+#include "controller_input.h"
 
 #include <windows.h>
 
@@ -30,7 +31,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.1.2",
+	.version     = "2.3.2",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -56,9 +57,12 @@ const D2RL::InputService*       g_input     = nullptr;
 const D2RL::MutationService*    g_mutations = nullptr;
 
 // Registration handles
-D2RL::Resources::RegistrationHandle     g_barLayoutRes      = D2RL::Resources::InvalidHandle;
-D2RL::Resources::RegistrationHandle     g_modalLayoutRes    = D2RL::Resources::InvalidHandle;
-D2RL::Resources::RegistrationHandle     g_hudClockLayoutRes = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_barLayoutRes          = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_modalLayoutRes        = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_hudClockLayoutRes     = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_barCtrlLayoutRes      = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_modalCtrlLayoutRes    = D2RL::Resources::InvalidHandle;
+D2RL::Resources::RegistrationHandle     g_hudClockCtrlLayoutRes = D2RL::Resources::InvalidHandle;
 D2RL::Panels::RegistrationHandle        g_barPanel          = D2RL::Panels::InvalidHandle;
 D2RL::Panels::RegistrationHandle        g_modalPanel        = D2RL::Panels::InvalidHandle;
 D2RL::Panels::RegistrationHandle        g_hudClockPanel     = D2RL::Panels::InvalidHandle;
@@ -93,6 +97,11 @@ bool g_modalActuallyOpened  = false;
 std::string g_lastHudClockText;
 int  g_barShownState    = -1; // -1 unknown, 0 synced, 1 custom/unsynced
 int  g_modalMode        = 1;  // 0 = Today's Zones (read-only), 1 = Select Zones (multi-select)
+int  g_lastIsController = -1; // -1 unknown, 0 M&K, 1 controller
+int  g_modeSwitchResyncTicks = 0;
+ControllerInput::Poller g_controller;
+std::atomic<bool>       g_tzBarFocused{false};
+std::atomic<uint64_t>   g_suppressSettingsUntilMs{0};
 int  g_halfDay          = 0;  // 0 = AM (00:00..11:30), 1 = PM (12:00..23:30)
 int  g_findPage         = 0;  // 0 = zones 0..23, 1 = zones 24..33
 int  g_slotZoneIndices[kSlotsPerView] = {};
@@ -323,6 +332,15 @@ std::string BuildBarLayoutJson() {
         "pressedFrame": 2,
         "disabledFrame": 3,
         "sound": "cursor_select"
+      }
+    },
+    {
+      "type": "ImageWidget",
+      "name": "TzFocusRing",
+      "fields": {
+        "rect": { "x": -14, "y": -16, "width": 94, "height": 94 },
+        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "visible": false
       }
     }
   ]
@@ -979,11 +997,106 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 // ---------------------------------------------------------------------------
 // Main UI Sync Callback (UI Thread Only)
 // ---------------------------------------------------------------------------
+void HandleAction(const char* cmd) noexcept;
+
+bool IsSeedBarRingVisible(const D2RL::PluginContext* ctx) noexcept {
+	if (!g_widgets || !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetStateFieldEnd)) return false;
+	D2RL::Widgets::WidgetHandle seedBar = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(ctx, "map-seed-manager/SeedBar", &seedBar) != D2RL::Widgets::Result::Success ||
+	    seedBar == D2RL::Widgets::InvalidHandle) {
+		return false;
+	}
+	const char* rings[2] = { "RerollFocusRing", "SeedsFocusRing" };
+	for (const char* name : rings) {
+		D2RL::Widgets::WidgetHandle h = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(ctx, seedBar, name, &h) == D2RL::Widgets::Result::Success &&
+		    h != D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::State st{};
+			if (g_widgets->getWidgetState(ctx, h, &st) == D2RL::Widgets::Result::Success && st.visible) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void PollBarControllerOnUiThread(const D2RL::PluginContext* ctx, bool wantBar) noexcept {
+	auto clearFocus = [&]() {
+		if (g_tzBarFocused.exchange(false, std::memory_order_acq_rel)) {
+			if (g_barWidget != D2RL::Widgets::InvalidHandle) {
+				SetVisible(ctx, g_barWidget, "TzFocusRing", false);
+			}
+		}
+	};
+
+	if (!wantBar || g_lastIsController != 1 || !g_controller.IsAvailable() ||
+	    g_barWidget == D2RL::Widgets::InvalidHandle ||
+	    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetUiFocusFieldEnd)) {
+		clearFocus();
+		return;
+	}
+
+	D2RL::Widgets::UiFocus focus{};
+	focus.structSize = D2RL::Widgets::UiFocusSize;
+	const bool onSettingsBtn =
+		(g_widgets->getUiFocus(ctx, &focus) == D2RL::Widgets::Result::Success) &&
+		((focus.focused.flags & D2RL::Widgets::FocusPresent) != 0) &&
+		(std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0);
+
+	if (!onSettingsBtn) {
+		clearFocus();
+		g_controller.Poll(g_frameCounter.load(std::memory_order_relaxed));
+		return;
+	}
+
+	if (!g_controller.Poll(g_frameCounter.load(std::memory_order_relaxed)) || !g_controller.AnyPressed()) {
+		return;
+	}
+
+	if (!g_tzBarFocused.load(std::memory_order_acquire)) {
+		if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) && !IsSeedBarRingVisible(ctx)) {
+			g_tzBarFocused.store(true, std::memory_order_release);
+			SetVisible(ctx, g_barWidget, "TzFocusRing", true);
+		}
+	} else {
+		if (g_controller.Pressed(ControllerInput::kBtnDpadRight) ||
+		    g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
+		    g_controller.Pressed(ControllerInput::kBtnB)) {
+			clearFocus();
+		} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
+			g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
+			clearFocus();
+			HandleAction("OpenModal");
+		}
+	}
+}
+
 void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 	g_uiSyncPending.store(false, std::memory_order_release);
 	if (!ctx || g_stopping.load(std::memory_order_acquire)) return;
 
 	if (g_resetHandles.exchange(false, std::memory_order_acq_rel)) {
+		ClearCachedHandles();
+		g_lastIsController = -1;
+		g_modeSwitchResyncTicks = 0;
+	}
+
+	// Detect live M&K <-> Controller input mode switches: D2R reloads panel layouts and
+	// recreates widgets from JSON, wiping runtime-bound Click event messages and handles.
+	if (D2RL::HasPanelServiceField(g_panels, D2RL::PanelServiceGetUiStateFieldEnd)) {
+		D2RL::Panels::UiState uiState{};
+		uiState.structSize = D2RL::Panels::UiStateSize;
+		if (g_panels->getUiState(ctx, &uiState) == D2RL::Panels::Result::Success) {
+			const int curController = (uiState.flags & D2RL::Panels::UiControllerInput) != 0 ? 1 : 0;
+			if (g_lastIsController != -1 && curController != g_lastIsController) {
+				ClearCachedHandles();
+				g_modeSwitchResyncTicks = 6;
+			}
+			g_lastIsController = curController;
+		}
+	}
+	if (g_modeSwitchResyncTicks > 0) {
+		--g_modeSwitchResyncTicks;
 		ClearCachedHandles();
 	}
 
@@ -1024,18 +1137,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 			g_barWidget      = D2RL::Widgets::InvalidHandle;
 			g_barEventsBound = false;
 			g_barShownState  = -1;
-			const auto openRes = g_panels->openPanel(ctx, g_barPanel);
-			if (!g_loggedBarOpen) {
-				g_loggedBarOpen = true;
-				bool sprExists = false;
-				if (g_resources && D2RL::HasResourceServiceField(g_resources, D2RL::ResourceServiceGameFileExistsFieldEnd)) {
-					g_resources->gameFileExists(ctx, "data/hd/global/ui/d2rloader/terror-zone-manager/tz-btn-synced.sprite", &sprExists);
-				}
-				char msg[200];
-				std::snprintf(msg, sizeof(msg), "TZ Manager: openPanel(TzBar) res=%u, tz-btn-synced.sprite exists=%d",
-					static_cast<unsigned>(openRes), sprExists ? 1 : 0);
-				D2RL::LogInfo(ctx, msg);
-			}
+			g_panels->openPanel(ctx, g_barPanel);
 		} else {
 			if (g_barWidget == D2RL::Widgets::InvalidHandle) {
 				g_widgets->findPanel(ctx, kBarPanelId, &g_barWidget);
@@ -1044,6 +1146,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 				if (!g_barEventsBound) {
 					BindClick(ctx, g_barWidget, "TzBtnSynced",   "OpenModal");
 					BindClick(ctx, g_barWidget, "TzBtnDesynced", "OpenModal");
+					SetVisible(ctx, g_barWidget, "TzFocusRing", g_tzBarFocused.load(std::memory_order_acquire));
 					g_barEventsBound = true;
 				}
 				const int64_t realNow = TzEngine::RealUnixTime();
@@ -1079,6 +1182,8 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 		g_barEventsBound = false;
 		g_barShownState  = -1;
 	}
+
+	PollBarControllerOnUiThread(ctx, wantBar && barOpen);
 
 	// 2. Center Modal
 	D2RL::Panels::PanelInfo modalInfo{};
@@ -1257,6 +1362,13 @@ D2RL::SharedEvents::UiMessageAction __cdecl OnUiMessage(const D2RL::PluginContex
                                                         void*) noexcept {
 	if (!ev || !ev->target || !ev->command) return D2RL::SharedEvents::UiMessageAction::Continue;
 
+	if ((g_tzBarFocused.load(std::memory_order_acquire) ||
+	     GetTickCount64() < g_suppressSettingsUntilMs.load(std::memory_order_acquire)) &&
+	    std::strcmp(ev->target, "PanelManager") == 0 &&
+	    std::strcmp(ev->command, "OpenPanel") == 0 &&
+	    ev->text && std::strcmp(ev->text, "D2RLoaderSettingsPanel") == 0) {
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
 	if (std::strcmp(ev->target, kEventTarget) == 0) {
 		HandleAction(ev->command);
 		return D2RL::SharedEvents::UiMessageAction::Consume;
@@ -1386,6 +1498,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	(void)context->QueryService(&g_mutations);
 
 	LoadConfig(context);
+	g_controller.Init();
 	TzEngine::EnsureFallbackZones();
 
 	// 1. Register layout resources BEFORE registering panels
@@ -1400,6 +1513,9 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	barRes.byteCount  = static_cast<uint32_t>(barJson.size());
 	g_resources->registerResource(context, &barRes, &g_barLayoutRes);
 
+	barRes.path = "data/global/ui/layouts/controller/terror-zone-manager/TzBarhd.json";
+	g_resources->registerResource(context, &barRes, &g_barCtrlLayoutRes);
+
 	D2RL::Resources::ResourceRegistration modalRes{};
 	modalRes.structSize = D2RL::Resources::ResourceRegistrationSize;
 	modalRes.path       = "data/global/ui/layouts/terror-zone-manager/TzModalhd.json";
@@ -1407,12 +1523,18 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	modalRes.byteCount  = static_cast<uint32_t>(modalJson.size());
 	g_resources->registerResource(context, &modalRes, &g_modalLayoutRes);
 
+	modalRes.path = "data/global/ui/layouts/controller/terror-zone-manager/TzModalhd.json";
+	g_resources->registerResource(context, &modalRes, &g_modalCtrlLayoutRes);
+
 	D2RL::Resources::ResourceRegistration hudClockRes{};
 	hudClockRes.structSize = D2RL::Resources::ResourceRegistrationSize;
 	hudClockRes.path       = "data/global/ui/layouts/terror-zone-manager/TzHudClockhd.json";
 	hudClockRes.bytes      = hudClockJson.data();
 	hudClockRes.byteCount  = static_cast<uint32_t>(hudClockJson.size());
 	g_resources->registerResource(context, &hudClockRes, &g_hudClockLayoutRes);
+
+	hudClockRes.path = "data/global/ui/layouts/controller/terror-zone-manager/TzHudClockhd.json";
+	g_resources->registerResource(context, &hudClockRes, &g_hudClockCtrlLayoutRes);
 
 	// 2. Register custom panels
 	D2RL::Panels::PanelRegistration barReg{};
@@ -1496,9 +1618,12 @@ D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context
 		if (g_barPanel      != D2RL::Panels::InvalidHandle) g_panels->unregisterPanel(context, g_barPanel);
 	}
 	if (g_resources) {
-		if (g_hudClockLayoutRes != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_hudClockLayoutRes);
-		if (g_modalLayoutRes    != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_modalLayoutRes);
-		if (g_barLayoutRes      != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_barLayoutRes);
+		if (g_hudClockCtrlLayoutRes != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_hudClockCtrlLayoutRes);
+		if (g_modalCtrlLayoutRes    != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_modalCtrlLayoutRes);
+		if (g_barCtrlLayoutRes      != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_barCtrlLayoutRes);
+		if (g_hudClockLayoutRes     != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_hudClockLayoutRes);
+		if (g_modalLayoutRes        != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_modalLayoutRes);
+		if (g_barLayoutRes          != D2RL::Resources::InvalidHandle) g_resources->unregisterResource(context, g_barLayoutRes);
 	}
 	g_ctx = nullptr;
 }
