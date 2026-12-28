@@ -190,9 +190,9 @@ def synthesize_from_patches(
     return out
 
 
-def build_advanced_stats_dropdown(target_w: int = 360, target_h: int = 874) -> tuple[Image.Image, Image.Image]:
+def build_advanced_stats_dropdown(target_w: int = 460, target_h: int = 634) -> tuple[Image.Image, Image.Image]:
     """
-    Build a sleek 20-row Blizzard D2R Advanced Stats window (360x874 + 10px soft shadow = 380x894)
+    Build a 10-row Blizzard D2R Advanced Stats window (460x634 + 10px soft shadow = 480x654)
     by 9-slicing the real Blizzard borders, header corner scrolls, and scrollbar channel at
     1:1 native sharpness, plus the real cropped Blizzard gold scrollbar thumb.
     """
@@ -298,8 +298,8 @@ def build_advanced_stats_dropdown(target_w: int = 360, target_h: int = 874) -> t
     return canvas, thumb
 
 
-def make_rename_modal_bg(frame_w: int = 710, frame_h: int = 274, shadow: int = 12, border: int = 20) -> Image.Image:
-    """Compact native D2R rename modal (710x274 + 12px shadow = 734x298)."""
+def make_rename_modal_bg(frame_w: int = 820, frame_h: int = 422, shadow: int = 14, border: int = 24) -> Image.Image:
+    """Native D2R rename modal (820x422 + 14px shadow = 848x450)."""
     canvas_w = frame_w + shadow * 2
     canvas_h = frame_h + shadow * 2
     canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
@@ -314,20 +314,23 @@ def make_rename_modal_bg(frame_w: int = 710, frame_h: int = 274, shadow: int = 1
 
     inner_w = frame_w - border * 2
     inner_h = frame_h - border * 2
-    header_h = 54
-    body_h = inner_h - header_h
+    header_h = 72
 
-    header_img = tz_bg.build_inventory_header_bar(inner_w, h=header_h)
-    canvas.paste(header_img, (shadow + border, shadow + border))
-
-    body_raw = tz_bg.build_dark_rock_body(inner_w, body_h, seed=77123).convert("RGB")
+    # Fill the entire interior with dark rock first so there can never be a transparent seam below the header
+    body_raw = tz_bg.build_dark_rock_body(inner_w, inner_h, seed=77123).convert("RGB")
     body_dark = ImageEnhance.Brightness(body_raw).enhance(0.62)
     bpx = body_dark.load()
-    for y in range(body_h):
+    for y in range(inner_h):
         for x in range(inner_w):
             r, g, b = bpx[x, y]
             bpx[x, y] = (r, g, min(255, b + 2))
-    canvas.paste(body_dark.convert("RGBA"), (shadow + border, shadow + border + header_h))
+    canvas.paste(body_dark.convert("RGBA"), (shadow + border, shadow + border))
+
+    header_img = tz_bg.build_inventory_header_bar(inner_w, h=header_h)
+    # Trim the bottom 10px inventory-tab groove from header_stone.jpg so the header ends cleanly at its bottom rule
+    header_img = header_img.crop((0, 0, inner_w, 62))
+    header_h = header_img.height
+    canvas.paste(header_img, (shadow + border, shadow + border))
 
     top_strip = tz_bg.build_braid_border_strip(frame_w, thickness=border)
     bot_strip = top_strip.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
@@ -373,7 +376,9 @@ def make_rename_modal_bg(frame_w: int = 710, frame_h: int = 274, shadow: int = 1
 
     canvas.alpha_composite(frame_layer, (shadow, shadow))
 
-    cd = ImageDraw.Draw(canvas)
+    # Composite inner drop-shadow and bevel onto a separate RGBA layer so canvas alpha stays 255 (never punch transparent holes!)
+    detail_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(detail_layer)
     bx0 = shadow + border
     by0 = shadow + border + header_h
     bx1 = shadow + frame_w - border - 1
@@ -382,6 +387,7 @@ def make_rename_modal_bg(frame_w: int = 710, frame_h: int = 274, shadow: int = 1
         cd.line([(bx0 + 1, by0 + i), (bx1 - 1, by0 + i)], fill=(3, 3, 5, a))
     cd.rectangle([bx0 + 10, by0 + 10, bx1 - 10, by1 - 10], outline=(38, 39, 43, 180), width=1)
     cd.rectangle([bx0 + 11, by0 + 11, bx1 - 11, by1 - 11], outline=(8, 8, 10, 220), width=1)
+    canvas.alpha_composite(detail_layer)
 
     return canvas
 
@@ -479,9 +485,8 @@ def make_input_well_bg(total_w: int = 800) -> Image.Image:
         out.paste(mid_src.crop((0, 0, chunk_w, ch)), (x, 0))
         x += chunk_w
 
-    # Scale smoothly to a compact 68px height so it fits the sleek 710x274 modal
-    out_h = 68
-    return out.resize((total_w, out_h), Image.Resampling.LANCZOS)
+    # Keep exact 1:1 native 82px height for crisp borders in the 960x376 modal
+    return out
 
 
 def format_cpp_array(name: str, data: bytes) -> str:
@@ -498,8 +503,8 @@ def main() -> None:
     assert LOCAL_REF.is_file(), f"Missing advanced_stats_ref.jpg: {LOCAL_REF}"
 
     adv_bg, adv_thumb = build_advanced_stats_dropdown()
-    modal_bg = make_rename_modal_bg(710, 274, shadow=12, border=20)
-    input_well = make_input_well_bg(630)
+    modal_bg = make_rename_modal_bg(820, 422, shadow=14, border=24)
+    input_well = make_input_well_bg(720)
 
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
     adv_bg.save(PREVIEW_DIR / "preview_dropdown_bg.png")

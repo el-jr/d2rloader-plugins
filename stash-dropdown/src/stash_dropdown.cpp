@@ -24,30 +24,35 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "stash-dropdown",
 	.name        = "Stash Dropdown",
-	.version     = "1.2.7",
+	.version     = "1.3.0",
 	.author      = "Juni",
 	.description = "Scrollable gothic dropdown menu and right-click tab renaming for D2RLoader shared stash pages.",
 	.flags       = D2RL::PluginFlags::Client,
 	.reserved    = { 0, 0, 0, 0 },
 };
 
+// Testing flag: draw a 2px red border around the invisible clickable PAGE #/## trigger area
+static constexpr bool kDebugDrawTriggerBorder = false;
+
 static constexpr const char* kDropdownLocalId  = "DropdownPanel";
 static constexpr const char* kDropdownFullName = "stash-dropdown/DropdownPanel";
 static constexpr const char* kModalLocalId     = "RenameModal";
 static constexpr const char* kModalFullName    = "stash-dropdown/RenameModal";
+static constexpr const char* kCtrlHintLocalId  = "CtrlHintPanel";
+static constexpr const char* kCtrlHintFullName = "stash-dropdown/CtrlHintPanel";
 static constexpr const char* kEventTarget      = "StashDropdown";
 
-static constexpr int     kMaxVisibleRows  = 20;
-static constexpr int32_t kDropWidth       = 360;
-static constexpr int32_t kDropHeight      = 874;
+static constexpr int     kMaxVisibleRows  = 10;
+static constexpr int32_t kDropWidth       = 460;
+static constexpr int32_t kDropHeight      = 634;
 static constexpr int32_t kRowStartX       = 28;
-static constexpr int32_t kRowStartY       = 72;
-static constexpr int32_t kRowWidth        = 280;
-static constexpr int32_t kRowStride       = 39;
-static constexpr int32_t kRowBarH         = 34;
-static constexpr int32_t kScrollTrackX    = 319;
+static constexpr int32_t kRowStartY       = 74;
+static constexpr int32_t kRowWidth        = 380;
+static constexpr int32_t kRowStride       = 54;
+static constexpr int32_t kRowBarH         = 48;
+static constexpr int32_t kScrollTrackX    = 419;
 static constexpr int32_t kScrollTrackTop  = 69;
-static constexpr int32_t kScrollTrackBot  = 829;
+static constexpr int32_t kScrollTrackBot  = 589;
 static constexpr int32_t kScrollThumbW    = 19;
 static constexpr int32_t kScrollThumbH    = 25;
 static constexpr size_t  kMaxNameChars    = 32;
@@ -69,6 +74,11 @@ const D2RL::SharedEventService* g_events    = nullptr;
 
 D2RL::Panels::RegistrationHandle         g_dropdownPanelHandle = D2RL::Panels::InvalidHandle;
 D2RL::Panels::RegistrationHandle         g_modalPanelHandle    = D2RL::Panels::InvalidHandle;
+D2RL::Panels::RegistrationHandle         g_ctrlHintPanelHandle = D2RL::Panels::InvalidHandle;
+bool                                     g_ctrlHintOpen        = false;
+bool                                     g_legendShifted       = false;
+int32_t                                  g_legendOrigX         = 0;
+int32_t                                  g_legendShiftedX      = 0;
 D2RL::Panels::UiStateListenerHandle      g_uiStateListener     = 0;
 D2RL::Input::ListenerHandle              g_inputListener       = 0;
 D2RL::SharedEvents::ListenerHandle       g_uiMsgListener       = 0;
@@ -80,18 +90,22 @@ float                                    g_tooltipCalibSize    = 0.0f;
 
 std::vector<D2RL::Resources::RegistrationHandle> g_resHandles;
 
-// Tab names persistence
+// Tab names & presets persistence
 std::string             g_configPath;
+std::string             g_presetsTomlPath;
 std::string             g_d2rlTomlPath;
 StashTabStorage::ModeMap g_tabNames;
+std::vector<std::string> g_presets;
 
 // Live stash state (UI thread)
-bool     g_stashOpen         = false;
-bool     g_onSharedStash     = false;
-int      g_currentPage       = 0;  // 0-based
-int      g_totalPages        = 0;  // total shared pages
-bool     g_isHardcore        = false;
-bool     g_isExpansion       = true;
+bool     g_stashOpen             = false;
+bool     g_onSharedStash         = false;
+bool     g_controllerMode        = false;
+int      g_geometryRefreshFrames = 0;
+int      g_currentPage           = 0;  // 0-based
+int      g_totalPages            = 0;  // total shared pages
+bool     g_isHardcore            = false;
+bool     g_isExpansion           = true;
 
 // Discovered native stash geometry (native UI screen coords)
 struct UiBox {
@@ -130,6 +144,7 @@ UiBox g_scrollThumbUi;
 // Rename modal state (UI thread)
 bool g_modalOpen       = false;
 int  g_renamePageIndex = -1; // 0-based shared page index being renamed
+int  g_presetIndex     = -1;
 
 // Multi-step page jump state
 std::atomic<int>  g_jumpTargetPage { -1 };
@@ -219,7 +234,7 @@ std::string formatRowLabel(int page0Based) {
 // ---------------------------------------------------------------------------
 // Native Panel Layout JSON Builders
 // ---------------------------------------------------------------------------
-std::string buildDropdownLayoutJson() {
+std::string buildDropdownLayoutJson(bool controller) {
 	std::ostringstream ss;
 	ss << R"json({
   "type": "Panel",
@@ -227,7 +242,7 @@ std::string buildDropdownLayoutJson() {
   "fields": {
     "priority": 8500,
     "anchor": "$LeftPanelAnchor",
-    "rect": "$LeftPanelRect_ExpandedStash"
+    "rect": ")json" << (controller ? "$ConsoleLeftPanelRect" : "$LeftPanelRect_ExpandedStash") << R"json("
   },
   "children": [
     {
@@ -242,14 +257,14 @@ std::string buildDropdownLayoutJson() {
       "type": "Widget",
       "name": "DropBox",
       "fields": {
-        "rect": { "x": 380, "y": 146, "width": 360, "height": 874 }
+        "rect": { "x": 380, "y": 146, "width": 460, "height": 634 }
       },
       "children": [
         {
           "type": "ClickCatcherWidget",
           "name": "ClickBlocker",
           "fields": {
-            "rect": { "x": 0, "y": 0, "width": 360, "height": 874 }
+            "rect": { "x": 0, "y": 0, "width": 460, "height": 634 }
           }
         },
         {
@@ -264,14 +279,14 @@ std::string buildDropdownLayoutJson() {
           "type": "TextBoxWidget",
           "name": "DropHeader",
           "fields": {
-            "rect": { "x": 64, "y": 12, "width": 232, "height": 44 },
+            "rect": { "x": 68, "y": 10, "width": 324, "height": 48 },
             "text": "SHARED STASH",
             "fontType": "16pt",
             "style": {
               "fontFace": "Exocet",
               "alignment": { "h": "center", "v": "center" },
               "fontColor": "$FontColorGoldYellow",
-              "pointSize": 22,
+              "pointSize": 30,
               "dropShadow": "$DefaultDropShadow"
             }
           }
@@ -330,7 +345,7 @@ std::string buildDropdownLayoutJson() {
 		   << "              \"fontFace\": \"Exocet\",\n"
 		   << "              \"alignment\": { \"h\": \"left\", \"v\": \"center\" },\n"
 		   << "              \"fontColor\": \"$FontColorWhite\",\n"
-		   << "              \"pointSize\": 20,\n"
+		   << "              \"pointSize\": 28,\n"
 		   << "              \"dropShadow\": \"$DefaultDropShadow\"\n"
 		   << "            }\n"
 		   << "          }\n"
@@ -346,7 +361,7 @@ std::string buildDropdownLayoutJson() {
 		   << "              \"fontFace\": \"Exocet\",\n"
 		   << "              \"alignment\": { \"h\": \"left\", \"v\": \"center\" },\n"
 		   << "              \"fontColor\": \"$FontColorGoldYellow\",\n"
-		   << "              \"pointSize\": 20,\n"
+		   << "              \"pointSize\": 28,\n"
 		   << "              \"dropShadow\": \"$DefaultDropShadow\"\n"
 		   << "            }\n"
 		   << "          }\n"
@@ -358,7 +373,7 @@ std::string buildDropdownLayoutJson() {
           "type": "ImageWidget",
           "name": "ScrollThumb",
           "fields": {
-            "rect": { "x": 319, "y": 69 },
+            "rect": { "x": 419, "y": 69 },
             "filename": "d2rloader/stash-dropdown/scroll-thumb"
           }
         }
@@ -368,6 +383,41 @@ std::string buildDropdownLayoutJson() {
 })json";
 	return ss.str();
 }
+
+static constexpr char kCtrlHintLayoutJson[] = R"json({
+  "type": "Panel",
+  "name": "stash-dropdown/CtrlHintPanel",
+  "fields": {
+    "priority": 8400,
+    "anchor": "$LeftPanelAnchor",
+    "rect": "$ConsoleLeftPanelRect"
+  },
+  "children": [
+    {
+      "type": "RectangleWidget",
+      "name": "OriginProbe",
+      "fields": {
+        "rect": { "x": 0, "y": 0, "width": 2, "height": 2 },
+        "color": [0.0, 0.0, 0.0, 0.0]
+      }
+    },
+    {
+      "type": "TextBoxWidget",
+      "name": "CtrlHintText",
+      "fields": {
+        "rect": { "x": 0, "y": 0, "width": 900, "height": 103 },
+        "text": "",
+        "style": {
+          "alignment": { "h": "right", "v": "center" },
+          "fontColor": "$FontColorLightGray",
+          "pointSize": "$MediumFontSize",
+          "spacing": { "leading": 1.2, "kerning": 0.95 },
+          "dropShadow": "$DefaultDropShadow"
+        }
+      }
+    }
+  ]
+})json";
 
 static constexpr char kRenameModalLayoutJson[] = R"json({
   "type": "Panel",
@@ -388,7 +438,7 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
       "type": "ImageWidget",
       "name": "ModalBg",
       "fields": {
-        "rect": { "x": -367, "y": -149 },
+        "rect": { "x": -424, "y": -225 },
         "filename": "d2rloader/stash-dropdown/modal-bg"
       }
     },
@@ -396,21 +446,21 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
       "type": "Widget",
       "name": "ModalContent",
       "fields": {
-        "rect": { "x": -355, "y": -137, "width": 710, "height": 274 }
+        "rect": { "x": -410, "y": -211, "width": 820, "height": 422 }
       },
       "children": [
         {
           "type": "TextBoxWidget",
           "name": "ModalTitle",
           "fields": {
-            "rect": { "x": 80, "y": 23, "width": 550, "height": 48 },
+            "rect": { "x": 60, "y": 21, "width": 700, "height": 60 },
             "text": "RENAME SHARED TAB",
             "fontType": "16pt",
             "style": {
               "fontFace": "Exocet",
               "alignment": { "h": "center", "v": "center" },
               "fontColor": "$FontColorGoldYellow",
-              "pointSize": 24,
+              "pointSize": 34,
               "dropShadow": "$DefaultDropShadow"
             }
           }
@@ -419,7 +469,7 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
           "type": "ImageWidget",
           "name": "InputWell",
           "fields": {
-            "rect": { "x": 40, "y": 88 },
+            "rect": { "x": 50, "y": 108 },
             "filename": "d2rloader/stash-dropdown/input-well"
           }
         },
@@ -427,85 +477,54 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
           "type": "InputTextBoxWidget",
           "name": "NameInput",
           "fields": {
-            "rect": { "x": 100, "y": 108, "width": 510, "height": 36 },
+            "rect": { "x": 110, "y": 126, "width": 600, "height": 46 },
             "maxStringLength": 32,
             "canInsertNewlines": false,
             "backgroundColor": "$FontColorTransparent",
             "fontType": "16pt",
             "fontStyle": {
               "fontFace": "Exocet",
+              "alignment": { "h": "left", "v": "center" },
               "fontColor": "$FontColorWhite",
-              "pointSize": 22
+              "pointSize": 30
             },
             "hint": {
-              "text": "Enter tab name (empty resets to Page #)",
+              "text": "Enter tab name or use Presets",
               "style": {
                 "fontFace": "Exocet",
+                "alignment": { "h": "left", "v": "center" },
                 "fontColor": "$FontColorLightGray",
-                "pointSize": 15
+                "pointSize": 24
               }
             }
           }
         },
         {
-          "type": "TextBoxWidget",
-          "name": "HintSave",
+          "type": "ButtonWidget",
+          "name": "PresetsBtn",
           "fields": {
-            "rect": { "x": 80, "y": 165, "width": 166, "height": 24 },
-            "text": "Enter to save",
-            "fontType": "16pt",
-            "style": {
-              "fontFace": "Exocet",
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorLightGray",
-              "pointSize": 13,
-              "dropShadow": "$DefaultDropShadow"
-            }
-          }
-        },
-        {
-          "type": "TextBoxWidget",
-          "name": "HintReset",
-          "fields": {
-            "rect": { "x": 250, "y": 165, "width": 210, "height": 24 },
-            "text": "Leave empty to reset",
-            "fontType": "16pt",
-            "style": {
-              "fontFace": "Exocet",
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorLightGray",
-              "pointSize": 13,
-              "dropShadow": "$DefaultDropShadow"
-            }
-          }
-        },
-        {
-          "type": "TextBoxWidget",
-          "name": "HintCancel",
-          "fields": {
-            "rect": { "x": 464, "y": 165, "width": 166, "height": 24 },
-            "text": "Esc to cancel",
-            "fontType": "16pt",
-            "style": {
-              "fontFace": "Exocet",
-              "alignment": { "h": "center", "v": "center" },
-              "fontColor": "$FontColorLightGray",
-              "pointSize": 13,
-              "dropShadow": "$DefaultDropShadow"
-            }
+            "rect": { "x": 78, "y": 208, "scale": 0.62 },
+            "filename": "Panel\\Modals\\ModalButton",
+            "pressedFrame": 1,
+            "disabledFrame": 2,
+            "hoveredFrame": 3,
+            "textString": "PRESETS",
+            "pointSize": 36,
+            "textColor": "$FontColorWhite",
+            "sound": "cursor_select"
           }
         },
         {
           "type": "ButtonWidget",
           "name": "SaveBtn",
           "fields": {
-            "rect": { "x": 80, "y": 196, "scale": 0.36 },
+            "rect": { "x": 426, "y": 208, "scale": 0.62 },
             "filename": "Panel\\Modals\\ModalButton",
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
             "textString": "SAVE",
-            "pointSize": 56,
+            "pointSize": 36,
             "textColor": "$FontColorWhite",
             "sound": "cursor_select"
           }
@@ -514,13 +533,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
           "type": "ButtonWidget",
           "name": "ResetBtn",
           "fields": {
-            "rect": { "x": 272, "y": 196, "scale": 0.36 },
+            "rect": { "x": 78, "y": 300, "scale": 0.62 },
             "filename": "Panel\\Modals\\ModalButton",
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
             "textString": "RESET",
-            "pointSize": 56,
+            "pointSize": 36,
             "textColor": "$FontColorWhite",
             "sound": "cursor_select"
           }
@@ -529,13 +548,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
           "type": "ButtonWidget",
           "name": "CancelBtn",
           "fields": {
-            "rect": { "x": 464, "y": 196, "scale": 0.36 },
+            "rect": { "x": 426, "y": 300, "scale": 0.62 },
             "filename": "Panel\\Modals\\ModalButton",
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
             "textString": "CANCEL",
-            "pointSize": 56,
+            "pointSize": 36,
             "textColor": "$FontColorWhite",
             "sound": "cursor_select"
           }
@@ -646,24 +665,29 @@ void scanStashChildrenRecursive(D2RL::Widgets::WidgetHandle parent, StashScanCtx
 			}
 		}
 
-		// Check for "PAGE X / XX" text box (any widget whose text has X / Y)
+		// Check for "PAGE X / XX" text box (by known native name or any widget whose text has X / Y)
 		if (wd->scan->pageTextHandle == D2RL::Widgets::InvalidHandle) {
 			std::string txt;
-			if (readWidgetText(info->widget, txt) && !txt.empty()) {
-				int cur1 = 0, tot = 0;
-				if (parsePageSlashText(txt, cur1, tot)) {
-					wd->scan->pageTextHandle  = info->widget;
-					wd->scan->parsedCur1Based = cur1;
-					wd->scan->parsedTotal     = tot;
-				}
+			const bool hasText = readWidgetText(info->widget, txt) && !txt.empty();
+			int cur1 = 0, tot = 0;
+			if (hasText && parsePageSlashText(txt, cur1, tot)) {
+				wd->scan->pageTextHandle  = info->widget;
+				wd->scan->parsedCur1Based = cur1;
+				wd->scan->parsedTotal     = tot;
+			} else if (name == "CurrentSharedStashText") {
+				wd->scan->pageTextHandle = info->widget;
 			}
 		}
 
-		// Check for prev/next page buttons to know full bar bounds
+		// Check for prev/next page buttons (ButtonWidget in KB+M, ButtonLegendWidget in Gamepad UI)
 		std::string lowerName = name;
 		std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
 		               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		if (type == "ButtonWidget") {
+		if (name == "StashLeftArrow") {
+			wd->scan->leftBtnHandle = info->widget;
+		} else if (name == "StashRightArrow") {
+			wd->scan->rightBtnHandle = info->widget;
+		} else if (type == "ButtonWidget" || type == "ButtonLegendWidget") {
 			if (lowerName.find("sharedstash") != std::string::npos || lowerName.find("page") != std::string::npos) {
 				if (lowerName.find("left") != std::string::npos || lowerName.find("prev") != std::string::npos) {
 					wd->scan->leftBtnHandle = info->widget;
@@ -808,9 +832,10 @@ bool refreshStashGeometry() {
 		g_widgets->releaseHandle(g_ctx, bankPanel);
 	}
 
-	char dbg[256];
-	std::snprintf(dbg, sizeof(dbg), "refreshStashGeometry: valid=%d totalPages=%d trigger=(%.1f,%.1f %.1fx%.1f) grid=(%.1f,%.1f %.1fx%.1f)",
-	              g_pageTriggerUiBox.valid ? 1 : 0, g_totalPages,
+	char dbg[320];
+	std::snprintf(dbg, sizeof(dbg),
+	              "refreshStashGeometry: ctrl=%d valid=%d totalPages=%d trigger=(%.1f,%.1f %.1fx%.1f) grid=(%.1f,%.1f %.1fx%.1f)",
+	              g_controllerMode ? 1 : 0, g_pageTriggerUiBox.valid ? 1 : 0, g_totalPages,
 	              g_pageTriggerUiBox.x, g_pageTriggerUiBox.y, g_pageTriggerUiBox.w, g_pageTriggerUiBox.h,
 	              g_stashGridUiBox.x, g_stashGridUiBox.y, g_stashGridUiBox.w, g_stashGridUiBox.h);
 	logInfo(dbg);
@@ -847,6 +872,141 @@ void updateHoverTooltip() {
 // Dropdown Panel Rendering & Layout Sync (UI thread)
 // ---------------------------------------------------------------------------
 void closeRenameModal();
+
+void restoreControllerLegend() {
+	if (!g_legendShifted || !g_widgets) return;
+	g_legendShifted = false;
+	D2RL::Widgets::WidgetHandle overlayH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(g_ctx, "ControllerOverlay", &overlayH) != D2RL::Widgets::Result::Success) return;
+	D2RL::Widgets::WidgetHandle anchorH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findWidget(g_ctx, overlayH, "Anchor", &anchorH) == D2RL::Widgets::Result::Success) {
+		D2RL::Widgets::WidgetHandle legendH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(g_ctx, anchorH, "Legend", &legendH) == D2RL::Widgets::Result::Success) {
+			D2RL::Widgets::Rect lr {};
+			if (g_widgets->getWidgetRect(g_ctx, legendH, &lr) == D2RL::Widgets::Result::Success &&
+			    lr.x == g_legendShiftedX) {
+				lr.x = g_legendOrigX;
+				g_widgets->setWidgetRect(g_ctx, legendH, &lr);
+			}
+			g_widgets->releaseHandle(g_ctx, legendH);
+		}
+		g_widgets->releaseHandle(g_ctx, anchorH);
+	}
+	g_widgets->releaseHandle(g_ctx, overlayH);
+}
+
+void syncCtrlHintPanel() {
+	if (!g_panels || !g_widgets || g_ctrlHintPanelHandle == D2RL::Panels::InvalidHandle) return;
+	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen;
+	if (!wantOpen) {
+		restoreControllerLegend();
+		if (g_ctrlHintOpen) {
+			g_ctrlHintOpen = false;
+			if (g_panels->closePanel) {
+				g_panels->closePanel(g_ctx, g_ctrlHintPanelHandle);
+			}
+		}
+		return;
+	}
+	if (!g_ctrlHintOpen) {
+		g_ctrlHintOpen = true;
+		g_panels->openPanel(g_ctx, g_ctrlHintPanelHandle);
+	}
+
+	D2RL::Widgets::WidgetHandle overlayH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(g_ctx, "ControllerOverlay", &overlayH) != D2RL::Widgets::Result::Success) return;
+	D2RL::Widgets::WidgetHandle anchorH = D2RL::Widgets::InvalidHandle;
+	D2RL::Widgets::WidgetHandle legendH = D2RL::Widgets::InvalidHandle;
+	bool foundLegend = false;
+	if (g_widgets->findWidget(g_ctx, overlayH, "Anchor", &anchorH) == D2RL::Widgets::Result::Success) {
+		if (g_widgets->findWidget(g_ctx, anchorH, "Legend", &legendH) == D2RL::Widgets::Result::Success) {
+			foundLegend = true;
+		}
+		g_widgets->releaseHandle(g_ctx, anchorH);
+	}
+	g_widgets->releaseHandle(g_ctx, overlayH);
+	if (!foundLegend) return;
+
+	D2RL::Widgets::Rect legendLocal {};
+	D2RL::Widgets::ScreenRect legendScreen {};
+	const bool gotLocal  = (g_widgets->getWidgetRect(g_ctx, legendH, &legendLocal) == D2RL::Widgets::Result::Success);
+	const bool gotScreen = (g_widgets->getWidgetScreenRect &&
+	                        g_widgets->getWidgetScreenRect(g_ctx, legendH, &legendScreen) == D2RL::Widgets::Result::Success);
+
+	if (!gotLocal || !gotScreen) {
+		g_widgets->releaseHandle(g_ctx, legendH);
+		return;
+	}
+
+	// Shift native Legend right by halfWidth to keep the combined bottom bar centered with zero vibration
+	constexpr int32_t kPromptHalfW = 340;
+	constexpr int32_t kPromptGap   = 44;
+	if (!g_legendShifted || legendLocal.x != g_legendShiftedX) {
+		g_legendOrigX    = legendLocal.x;
+		g_legendShiftedX = g_legendOrigX + kPromptHalfW;
+		g_legendShifted  = true;
+	}
+	if (legendLocal.x != g_legendShiftedX) {
+		D2RL::Widgets::Rect shifted = legendLocal;
+		shifted.x = g_legendShiftedX;
+		g_widgets->setWidgetRect(g_ctx, legendH, &shifted);
+	}
+	g_widgets->releaseHandle(g_ctx, legendH);
+
+	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(g_ctx, kCtrlHintFullName, &panelH) != D2RL::Widgets::Result::Success) {
+		return;
+	}
+
+	float panelOriginX = g_bankBgUiBox.valid ? g_bankBgUiBox.x : 0.0f;
+	float panelOriginY = g_bankBgUiBox.valid ? g_bankBgUiBox.y : 0.0f;
+	float panelScale   = (g_bankUiScale > 0.001f) ? g_bankUiScale : 0.6666667f;
+	if (g_widgets->getWidgetLayoutRect) {
+		D2RL::Widgets::WidgetHandle probeH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(g_ctx, panelH, "OriginProbe", &probeH) == D2RL::Widgets::Result::Success) {
+			D2RL::Widgets::LayoutRect pr {};
+			pr.structSize = D2RL::Widgets::LayoutRectSize;
+			if (g_widgets->getWidgetLayoutRect(g_ctx, probeH, &pr) == D2RL::Widgets::Result::Success && pr.scale > 0.001f) {
+				panelOriginX = pr.x;
+				panelOriginY = pr.y;
+				panelScale   = pr.scale;
+			}
+			g_widgets->releaseHandle(g_ctx, probeH);
+		}
+	}
+
+	const float invScale      = 1.0f / panelScale;
+	const float shiftedScrX   = legendScreen.x + static_cast<float>(g_legendShiftedX - legendLocal.x) * panelScale;
+	constexpr int32_t kHintW  = 900;
+	constexpr int32_t kHintH  = 103;
+	const int32_t localRightX = static_cast<int32_t>(std::lround((shiftedScrX - panelOriginX) * invScale)) - kPromptGap;
+	const int32_t localX      = localRightX - kHintW;
+	const int32_t localY      = static_cast<int32_t>(std::lround((legendScreen.y - panelOriginY) * invScale));
+
+	D2RL::Widgets::WidgetHandle textH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findWidget(g_ctx, panelH, "CtrlHintText", &textH) == D2RL::Widgets::Result::Success) {
+		D2RL::Widgets::Rect r { localX, localY, kHintW, kHintH };
+		g_widgets->setWidgetRect(g_ctx, textH, &r);
+
+		std::string label = "Select Open Tab Dropdown    Y Rename Tab";
+		if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetGlyphTextFieldEnd) && g_widgets->getGlyphText) {
+			char selBuf[128] = {};
+			char yBuf[128]   = {};
+			uint32_t req1 = 0, req2 = 0;
+			const bool gotSel = (g_widgets->getGlyphText(g_ctx, D2RL::Input::ControllerButton::Select, selBuf, sizeof(selBuf), &req1) == D2RL::Widgets::Result::Success && selBuf[0] != '\0');
+			const bool gotY   = (g_widgets->getGlyphText(g_ctx, D2RL::Input::ControllerButton::Y,      yBuf,   sizeof(yBuf),   &req2) == D2RL::Widgets::Result::Success && yBuf[0]   != '\0');
+			if (gotSel && gotY) {
+				label = std::string(selBuf) + "Open Tab Dropdown    " + std::string(yBuf) + "Rename Tab";
+			} else if (gotSel) {
+				label = std::string(selBuf) + "Open Tab Dropdown    Y Rename Tab";
+			}
+		}
+		g_widgets->setText(g_ctx, textH, label.c_str());
+		g_widgets->releaseHandle(g_ctx, textH);
+	}
+
+	g_widgets->releaseHandle(g_ctx, panelH);
+}
 
 void closeDropdown() {
 	if (!g_dropdownOpen) return;
@@ -1057,6 +1217,9 @@ void openDropdown() {
 	const int approxVisible = std::min(g_totalPages, kMaxVisibleRows);
 	const int maxScroll     = std::max(0, g_totalPages - approxVisible);
 	g_scrollOffset = std::clamp(g_currentPage - approxVisible / 2, 0, maxScroll);
+	if (g_controllerMode) {
+		g_hoveredRow = std::clamp(g_currentPage - g_scrollOffset, 0, std::max(0, approxVisible - 1));
+	}
 
 	auto openRes = g_panels->openPanel(g_ctx, g_dropdownPanelHandle);
 	char dbg[160];
@@ -1103,9 +1266,10 @@ void bindAndPopulateRenameModal(int retriesLeft) {
 			g_widgets->releaseHandle(g_ctx, bh);
 		}
 	};
-	bindBtn("SaveBtn",   "Save");
-	bindBtn("ResetBtn",  "Reset");
-	bindBtn("CancelBtn", "Cancel");
+	bindBtn("PresetsBtn", "Presets");
+	bindBtn("SaveBtn",    "Save");
+	bindBtn("ResetBtn",   "Reset");
+	bindBtn("CancelBtn",  "Cancel");
 
 	D2RL::Widgets::WidgetHandle inputH = D2RL::Widgets::InvalidHandle;
 	if (g_widgets->findWidget(g_ctx, modalH, "NameInput", &inputH) == D2RL::Widgets::Result::Success) {
@@ -1116,16 +1280,75 @@ void bindAndPopulateRenameModal(int retriesLeft) {
 		} else {
 			g_widgets->setInputText(g_ctx, inputH, cur.c_str());
 		}
-		g_widgets->focusWidget(g_ctx, inputH);
+		if (!g_controllerMode) {
+			g_widgets->focusWidget(g_ctx, inputH);
+		}
 		g_widgets->releaseHandle(g_ctx, inputH);
+	}
+	if (g_controllerMode) {
+		D2RL::Widgets::WidgetHandle presetsH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(g_ctx, modalH, "PresetsBtn", &presetsH) == D2RL::Widgets::Result::Success) {
+			g_widgets->focusWidget(g_ctx, presetsH);
+			g_widgets->releaseHandle(g_ctx, presetsH);
+		}
 	}
 
 	g_widgets->releaseHandle(g_ctx, modalH);
 }
 
+std::string resolvePresetName(const char* baseName, int excludePage0Based) {
+	auto existsOnOtherTab = [&](const std::string& candidate) -> bool {
+		auto modeIt = g_tabNames.find(currentModeKey());
+		if (modeIt == g_tabNames.end()) return false;
+		for (const auto& [page1Based, existing] : modeIt->second) {
+			if (page1Based == excludePage0Based + 1) continue;
+			if (existing.size() == candidate.size()) {
+				bool same = true;
+				for (size_t i = 0; i < existing.size(); ++i) {
+					if (std::tolower(static_cast<unsigned char>(existing[i])) !=
+					    std::tolower(static_cast<unsigned char>(candidate[i]))) {
+						same = false;
+						break;
+					}
+				}
+				if (same) return true;
+			}
+		}
+		return false;
+	};
+	std::string base(baseName);
+	if (!existsOnOtherTab(base)) return base;
+	for (int n = 1; n <= 99; ++n) {
+		std::string numbered = base + " " + std::to_string(n);
+		if (!existsOnOtherTab(numbered)) return numbered;
+	}
+	return base;
+}
+
+void cycleRenamePreset() {
+	if (!g_modalOpen || g_renamePageIndex < 0 || !g_widgets || g_presets.empty()) return;
+	g_presetIndex = (g_presetIndex + 1) % static_cast<int>(g_presets.size());
+	std::string name = resolvePresetName(g_presets[g_presetIndex].c_str(), g_renamePageIndex);
+
+	D2RL::Widgets::WidgetHandle modalH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(g_ctx, kModalFullName, &modalH) == D2RL::Widgets::Result::Success) {
+		D2RL::Widgets::WidgetHandle inputH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(g_ctx, modalH, "NameInput", &inputH) == D2RL::Widgets::Result::Success) {
+			g_widgets->setInputText(g_ctx, inputH, name.c_str());
+			g_widgets->releaseHandle(g_ctx, inputH);
+		}
+		g_widgets->releaseHandle(g_ctx, modalH);
+	}
+}
+
 void openRenameModal(int page0Based) {
 	if (!g_panels || g_modalPanelHandle == D2RL::Panels::InvalidHandle) return;
+	// Reload presets TOML so edits take effect immediately without restarting D2R
+	if (!g_presetsTomlPath.empty()) {
+		g_presets = StashTabStorage::loadOrCreatePresetsToml(g_presetsTomlPath, kMaxNameChars);
+	}
 	g_renamePageIndex = page0Based;
+	g_presetIndex     = -1;
 	g_modalOpen       = true;
 	g_panels->openPanel(g_ctx, g_modalPanelHandle);
 	bindAndPopulateRenameModal(10);
@@ -1232,32 +1455,43 @@ void __cdecl onUiStateChanged(const D2RL::PluginContext*, const D2RL::Panels::Ui
 
 	const bool stashNowOpen = (ev->state->openStockPanels & (1ULL << static_cast<uint32_t>(D2RL::Panels::StockPanel::Stash))) != 0;
 	const bool sharedNow    = stashNowOpen && (ev->container->kind == D2RL::Panels::ContainerKind::SharedStash);
+	const bool ctrlNow      = (ev->state->flags & D2RL::Panels::UiControllerInput) != 0;
 	const int  pageNow      = static_cast<int>(ev->container->page);
 
-	const bool stashChanged  = (stashNowOpen != g_stashOpen) || (sharedNow != g_onSharedStash);
-	const bool pageChanged   = (pageNow != g_currentPage);
+	const bool stashChanged = (stashNowOpen != g_stashOpen) || (sharedNow != g_onSharedStash);
+	const bool ctrlChanged  = (ctrlNow != g_controllerMode);
+	const bool pageChanged  = (pageNow != g_currentPage);
 
-	g_stashOpen     = stashNowOpen;
-	g_onSharedStash = sharedNow;
-	g_currentPage   = pageNow;
+	g_stashOpen      = stashNowOpen;
+	g_onSharedStash  = sharedNow;
+	g_controllerMode = ctrlNow;
+	g_currentPage    = pageNow;
 
 	if (!g_stashOpen || !g_onSharedStash) {
-		g_hoveringPageTrigger = false;
+		g_hoveringPageTrigger   = false;
+		g_geometryRefreshFrames = 0;
 		g_jumpTargetPage.store(-1, std::memory_order_release);
 		if (g_dropdownOpen) closeDropdown();
 		if (g_modalOpen)    closeRenameModal();
+		syncCtrlHintPanel();
 		updateHoverTooltip();
 		return;
 	}
 
-	if (stashChanged) {
-		char dbg[160];
-		std::snprintf(dbg, sizeof(dbg), "onUiStateChanged: stashOpen=%d shared=%d kind=%u tab=%u page=%u",
-		              g_stashOpen ? 1 : 0, g_onSharedStash ? 1 : 0,
+	if (stashChanged || ctrlChanged) {
+		if (ctrlChanged && g_dropdownOpen) {
+			closeDropdown();
+		}
+		char dbg[192];
+		std::snprintf(dbg, sizeof(dbg), "onUiStateChanged: stashOpen=%d shared=%d ctrl=%d kind=%u tab=%u page=%u",
+		              g_stashOpen ? 1 : 0, g_onSharedStash ? 1 : 0, g_controllerMode ? 1 : 0,
 		              static_cast<unsigned>(ev->container->kind), ev->container->tab, ev->container->page);
 		logInfo(dbg);
 		refreshSessionMode();
 		refreshStashGeometry();
+		syncCtrlHintPanel();
+		// Re-sample for a few frames in case D2R finishes swapping KB+M <-> Gamepad layout a frame later
+		g_geometryRefreshFrames = 6;
 	}
 	if (pageChanged && g_dropdownOpen) {
 		syncDropdownWidgets();
@@ -1279,6 +1513,10 @@ D2RL::SharedEvents::UiMessageAction __cdecl onUiMessage(const D2RL::PluginContex
 	}
 	g_lastUiMsgTick = now;
 
+	if (std::strcmp(ev->command, "Presets") == 0) {
+		cycleRenamePreset();
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
 	if (std::strcmp(ev->command, "Save") == 0) {
 		commitRenameFromModal();
 		return D2RL::SharedEvents::UiMessageAction::Consume;
@@ -1300,11 +1538,17 @@ D2RL::SharedEvents::UiMessageAction __cdecl onUiMessage(const D2RL::PluginContex
 D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D2RL::Input::InputEvent* ev, void*) noexcept {
 	if (!ev) return D2RL::Input::InputEventResult::Native;
 
-	// 1. Rename modal takes priority for Escape key
+	// 1. Rename modal takes priority for Escape key / Controller B
 	if (g_modalOpen) {
 		if (ev->device == D2RL::Input::InputDevice::Keyboard &&
 		    ev->kind == D2RL::Input::InputEventKind::Down &&
 		    ev->code == VK_ESCAPE) {
+			closeRenameModal();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		if (ev->device == D2RL::Input::InputDevice::Controller &&
+		    ev->kind == D2RL::Input::InputEventKind::Down &&
+		    static_cast<D2RL::Input::ControllerButton>(ev->code) == D2RL::Input::ControllerButton::B) {
 			closeRenameModal();
 			return D2RL::Input::InputEventResult::Consume;
 		}
@@ -1320,6 +1564,111 @@ D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D
 	    ev->kind == D2RL::Input::InputEventKind::Down && ev->code == VK_ESCAPE) {
 		closeDropdown();
 		return D2RL::Input::InputEventResult::Consume;
+	}
+
+	// 2b. Controller/Gamepad input (Select/View to toggle, A to select, B to close, D-Pad Up/Down to navigate, X/Y to rename)
+	if (ev->device == D2RL::Input::InputDevice::Controller) {
+		if (ev->kind != D2RL::Input::InputEventKind::Down) {
+			return D2RL::Input::InputEventResult::Native;
+		}
+
+		const auto btn = static_cast<D2RL::Input::ControllerButton>(ev->code);
+
+		if (btn == D2RL::Input::ControllerButton::Select) {
+			if (g_dropdownOpen) closeDropdown();
+			else openDropdown();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+
+		float ux = ev->uiX;
+		float uy = ev->uiY;
+		if (ux == 0.0f && uy == 0.0f && g_input && g_input->getInputState) {
+			D2RL::Input::InputState is {};
+			is.structSize = D2RL::Input::InputStateSize;
+			if (g_input->getInputState(g_ctx, &is) == D2RL::Input::Result::Success) {
+				ux = is.uiX;
+				uy = is.uiY;
+			}
+		}
+
+		if (!g_dropdownOpen) {
+			if (!g_pageTriggerUiBox.valid) {
+				refreshStashGeometry();
+			}
+			if (btn == D2RL::Input::ControllerButton::A) {
+				if (g_pageTriggerUiBox.contains(ux, uy)) {
+					openDropdown();
+					return D2RL::Input::InputEventResult::Consume;
+				}
+			}
+			return D2RL::Input::InputEventResult::Native;
+		}
+
+		// Dropdown is OPEN on controller
+		const int maxScroll = std::max(0, g_totalPages - g_visibleRows);
+
+		if (btn == D2RL::Input::ControllerButton::B) {
+			closeDropdown();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		if (btn == D2RL::Input::ControllerButton::DPadUp) {
+			if (g_hoveredRow > 0) {
+				--g_hoveredRow;
+			} else if (g_scrollOffset > 0) {
+				--g_scrollOffset;
+			} else if (g_visibleRows > 0) {
+				g_hoveredRow = 0;
+			}
+			syncDropdownWidgets();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		if (btn == D2RL::Input::ControllerButton::DPadDown) {
+			if (g_hoveredRow < 0) {
+				g_hoveredRow = 0;
+			} else if (g_hoveredRow + 1 < g_visibleRows) {
+				++g_hoveredRow;
+			} else if (g_scrollOffset < maxScroll) {
+				++g_scrollOffset;
+			}
+			syncDropdownWidgets();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		if (btn == D2RL::Input::ControllerButton::A) {
+			if (g_pageTriggerUiBox.contains(ux, uy)) {
+				closeDropdown();
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			for (int i = 0; i < g_visibleRows; ++i) {
+				if (g_rowUiBoxes[i].contains(ux, uy)) {
+					const int targetPage = g_scrollOffset + i;
+					closeDropdown();
+					startPageJump(targetPage);
+					return D2RL::Input::InputEventResult::Consume;
+				}
+			}
+			if (g_hoveredRow >= 0 && g_hoveredRow < g_visibleRows) {
+				const int targetPage = g_scrollOffset + g_hoveredRow;
+				closeDropdown();
+				startPageJump(targetPage);
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			closeDropdown();
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		if (btn == D2RL::Input::ControllerButton::Y) {
+			for (int i = 0; i < g_visibleRows; ++i) {
+				if (g_rowUiBoxes[i].contains(ux, uy)) {
+					openRenameModal(g_scrollOffset + i);
+					return D2RL::Input::InputEventResult::Consume;
+				}
+			}
+			if (g_hoveredRow >= 0 && g_hoveredRow < g_visibleRows) {
+				openRenameModal(g_scrollOffset + g_hoveredRow);
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			return D2RL::Input::InputEventResult::Consume;
+		}
+		return D2RL::Input::InputEventResult::Native;
 	}
 
 	if (ev->device != D2RL::Input::InputDevice::Mouse) {
@@ -1638,6 +1987,34 @@ bool drawHoverTooltip(const D2RL::Overlay::Frame* frame, bool onUiThread) noexce
 	return true;
 }
 
+bool drawTriggerDebugBorder(const D2RL::Overlay::Frame* frame) noexcept {
+	if (!kDebugDrawTriggerBorder || !frame || !g_overlay || !g_overlay->drawRectangle ||
+	    !g_widgets || !g_widgets->uiToOverlayPoint) {
+		return false;
+	}
+	if (!g_stashOpen || !g_onSharedStash || !g_pageTriggerUiBox.valid) {
+		return false;
+	}
+	D2RL::Widgets::Point uiTL { g_pageTriggerUiBox.x, g_pageTriggerUiBox.y };
+	D2RL::Widgets::Point uiBR { g_pageTriggerUiBox.x + g_pageTriggerUiBox.w,
+	                            g_pageTriggerUiBox.y + g_pageTriggerUiBox.h };
+	D2RL::Widgets::Point ovTL {}, ovBR {};
+	if (g_widgets->uiToOverlayPoint(g_ctx, &uiTL, &ovTL) != D2RL::Widgets::Result::Success ||
+	    g_widgets->uiToOverlayPoint(g_ctx, &uiBR, &ovBR) != D2RL::Widgets::Result::Success) {
+		return false;
+	}
+	D2RL::Overlay::RectangleRequest rr {
+		.structSize = D2RL::Overlay::RectangleRequestSize,
+		.flags      = 0,
+		.canvas     = frame->canvas,
+		.rect       = { ovTL.x, ovTL.y, ovBR.x, ovBR.y },
+		.color      = { 1.0f, 0.0f, 0.0f, 1.0f },
+		.rounding   = 0.0f,
+		.thickness  = 2.0f,
+	};
+	return g_overlay->drawRectangle(g_ctx, &rr) == D2RL::Overlay::Result::Success;
+}
+
 D2RL::Overlay::FrameResult __cdecl onOverlayFrameListener(const D2RL::PluginContext*, const D2RL::Overlay::Frame* frame, void*) noexcept {
 	if (!frame || !g_overlay) return D2RL::Overlay::FrameResult::Nothing;
 
@@ -1646,7 +2023,30 @@ D2RL::Overlay::FrameResult __cdecl onOverlayFrameListener(const D2RL::PluginCont
 		stepPageJumpOnUiThread();
 	}
 
-	return drawHoverTooltip(frame, true)
+	if (g_stashOpen && g_onSharedStash && g_controllerMode) {
+		syncCtrlHintPanel();
+	}
+
+	// Re-sample stash geometry for a few frames after open or KB+M <-> Gamepad layout swap
+	if (g_stashOpen && g_onSharedStash && (g_geometryRefreshFrames > 0 || !g_pageTriggerUiBox.valid)) {
+		const UiBox prev = g_pageTriggerUiBox;
+		refreshStashGeometry();
+		syncCtrlHintPanel();
+		if (g_geometryRefreshFrames > 0) {
+			--g_geometryRefreshFrames;
+		}
+		if (prev.valid && g_pageTriggerUiBox.valid &&
+		    (std::fabs(prev.x - g_pageTriggerUiBox.x) > 1.0f ||
+		     std::fabs(prev.y - g_pageTriggerUiBox.y) > 1.0f ||
+		     std::fabs(prev.w - g_pageTriggerUiBox.w) > 1.0f ||
+		     std::fabs(prev.h - g_pageTriggerUiBox.h) > 1.0f)) {
+			updateHoverTooltip();
+		}
+	}
+
+	const bool drewBorder  = drawTriggerDebugBorder(frame);
+	const bool drewTooltip = drawHoverTooltip(frame, true);
+	return (drewBorder || drewTooltip)
 		? D2RL::Overlay::FrameResult::Drawn
 		: D2RL::Overlay::FrameResult::Nothing;
 }
@@ -1733,9 +2133,11 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 	}
 	(void)context->QueryService(&g_units); // Optional for SC/HC/Classic/Expansion detection
 
-	g_configPath   = StashTabStorage::resolveConfigPath(g_dllModule);
-	g_d2rlTomlPath = StashTabStorage::resolveD2RLoaderTomlPath(g_dllModule);
+	g_configPath      = StashTabStorage::resolveConfigPath(g_dllModule);
+	g_presetsTomlPath = StashTabStorage::resolvePresetsTomlPath(g_dllModule);
+	g_d2rlTomlPath    = StashTabStorage::resolveD2RLoaderTomlPath(g_dllModule);
 	StashTabStorage::load(g_configPath, g_tabNames);
+	g_presets = StashTabStorage::loadOrCreatePresetsToml(g_presetsTomlPath, kMaxNameChars);
 
 	// 1. Register genuine Blizzard-composited HD + lowend sprites (under data/hd/global/ui/ so D2R UI ImageWidgets resolve them)
 	using namespace StashEmbeddedSprites;
@@ -1746,10 +2148,15 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 		return false;
 	}
 
-	// 2. Register native UI panel layouts
-	const std::string dropdownJson = buildDropdownLayoutJson();
-	if (!registerVirtualFile("data/global/ui/layouts/stash-dropdown/dropdownpanelhd.json", dropdownJson.data(), dropdownJson.size()) ||
-	    !registerVirtualFile("data/global/ui/layouts/stash-dropdown/renamemodalhd.json", kRenameModalLayoutJson, std::strlen(kRenameModalLayoutJson))) {
+	// 2. Register native UI panel layouts (both KB+M and Controller/Gamepad)
+	const std::string dropdownKbJson   = buildDropdownLayoutJson(false);
+	const std::string dropdownCtrlJson = buildDropdownLayoutJson(true);
+	if (!registerVirtualFile("data/global/ui/layouts/stash-dropdown/dropdownpanelhd.json", dropdownKbJson.data(), dropdownKbJson.size()) ||
+	    !registerVirtualFile("data/global/ui/layouts/controller/stash-dropdown/dropdownpanelhd.json", dropdownCtrlJson.data(), dropdownCtrlJson.size()) ||
+	    !registerVirtualFile("data/global/ui/layouts/stash-dropdown/renamemodalhd.json", kRenameModalLayoutJson, std::strlen(kRenameModalLayoutJson)) ||
+	    !registerVirtualFile("data/global/ui/layouts/controller/stash-dropdown/renamemodalhd.json", kRenameModalLayoutJson, std::strlen(kRenameModalLayoutJson)) ||
+	    !registerVirtualFile("data/global/ui/layouts/stash-dropdown/ctrlhintpanelhd.json", kCtrlHintLayoutJson, std::strlen(kCtrlHintLayoutJson)) ||
+	    !registerVirtualFile("data/global/ui/layouts/controller/stash-dropdown/ctrlhintpanelhd.json", kCtrlHintLayoutJson, std::strlen(kCtrlHintLayoutJson))) {
 		return false;
 	}
 
@@ -1776,6 +2183,16 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 			return false;
 		}
 	}
+	{
+		D2RL::Panels::PanelRegistration reg {
+			.structSize = D2RL::Panels::PanelRegistrationSize,
+			.flags      = D2RL::Panels::PanelFlags::None,
+			.localId    = kCtrlHintLocalId,
+		};
+		if (g_panels->registerPanel(g_ctx, &reg, &g_ctrlHintPanelHandle) != D2RL::Panels::Result::Success) {
+			logWarn("Failed to register CtrlHintPanel.");
+		}
+	}
 
 	// 4. Register UI state listener (tracks Stash open/close + SharedStash tab/page)
 	if (g_panels->registerUiStateListener) {
@@ -1790,7 +2207,7 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 		g_panels->registerUiStateListener(g_ctx, &ul, &g_uiStateListener);
 	}
 
-	// 5. Register low-level input listener (click trigger, right-click rename, wheel scroll, click-outside)
+	// 5. Register low-level input listener (KB+M + Controller)
 	if (g_input->registerInputListener) {
 		D2RL::Input::InputListenerRegistration ir {
 			.structSize = D2RL::Input::InputListenerRegistrationSize,
@@ -1798,12 +2215,14 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 			.priority   = 100,
 			.reserved   = 0,
 			.stage      = D2RL::Input::InputStage::First,
-			.devices    = static_cast<uint32_t>(D2RL::Input::InputDeviceMask::Mouse) |
-			              static_cast<uint32_t>(D2RL::Input::InputDeviceMask::Keyboard),
-			.events     = static_cast<uint32_t>(D2RL::Input::InputEventMask::MouseButton) |
-			              static_cast<uint32_t>(D2RL::Input::InputEventMask::MouseMove)   |
-			              static_cast<uint32_t>(D2RL::Input::InputEventMask::Wheel)       |
-			              static_cast<uint32_t>(D2RL::Input::InputEventMask::Key),
+			.devices    = static_cast<uint32_t>(D2RL::Input::InputDeviceMask::Mouse)    |
+			              static_cast<uint32_t>(D2RL::Input::InputDeviceMask::Keyboard) |
+			              static_cast<uint32_t>(D2RL::Input::InputDeviceMask::Controller),
+			.events     = static_cast<uint32_t>(D2RL::Input::InputEventMask::MouseButton)      |
+			              static_cast<uint32_t>(D2RL::Input::InputEventMask::MouseMove)        |
+			              static_cast<uint32_t>(D2RL::Input::InputEventMask::Wheel)            |
+			              static_cast<uint32_t>(D2RL::Input::InputEventMask::Key)              |
+			              static_cast<uint32_t>(D2RL::Input::InputEventMask::ControllerButton),
 			.reserved1  = 0,
 			.callback   = onInputEvent,
 			.userData   = nullptr,
@@ -1850,7 +2269,7 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 		g_overlay->registerFrameCallback(g_ctx, &cr, &g_overlayCallback);
 	}
 
-	logInfo("Stash Dropdown v1.2.7 loaded successfully.");
+	logInfo("Stash Dropdown v1.2.9-test loaded successfully (KB+M + Controller input/layouts, 2px red trigger debug border ON).");
 	return true;
 }
 

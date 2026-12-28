@@ -10,6 +10,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace StashTabStorage {
 
@@ -250,6 +251,139 @@ inline int readAddSharedTabsFromToml(const std::string& tomlPath) {
 		}
 	}
 	return -1;
+}
+
+inline std::string resolvePresetsTomlPath(HMODULE dllModule) {
+	char pathBuf[MAX_PATH] = {};
+	DWORD len = GetModuleFileNameA(dllModule, pathBuf, MAX_PATH);
+	if (len == 0 || len >= MAX_PATH) {
+		return "d2rloader\\config\\d2rl-stash-dropdown.toml";
+	}
+	std::string p(pathBuf, len);
+	size_t slash1 = p.find_last_of("\\/");
+	if (slash1 == std::string::npos) return "d2rloader\\config\\d2rl-stash-dropdown.toml";
+	std::string pluginsDir = p.substr(0, slash1);
+	size_t slash2 = pluginsDir.find_last_of("\\/");
+	if (slash2 == std::string::npos) return pluginsDir + "\\d2rl-stash-dropdown.toml";
+	std::string configDir = pluginsDir.substr(0, slash2) + "\\config";
+	CreateDirectoryA(configDir.c_str(), nullptr);
+	return configDir + "\\d2rl-stash-dropdown.toml";
+}
+
+inline std::vector<std::string> defaultPresets() {
+	return {
+		"Jewelry",
+		"Amulets",
+		"Rings",
+		"Jewels",
+		"Charms",
+		"Skillers",
+		"SCs",
+		"GCs",
+		"Helms",
+		"Armor",
+		"Belts",
+		"Gloves",
+		"Boots",
+		"Shields",
+		"Weapons",
+		"Runewords",
+		"Bases",
+		"White",
+		"Socketed",
+		"Uniques",
+		"Sets",
+		"Craft",
+		"Merc Gear",
+		"Special",
+		"Misc",
+	};
+}
+
+inline bool writeDefaultPresetsToml(const std::string& tomlPath, const std::vector<std::string>& presets) {
+	std::ostringstream ss;
+	ss << "# Stash Dropdown - Editable Tab Name Presets\n"
+	   << "# Edit, reorder, add, or remove names below.\n"
+	   << "# Changes take effect the next time you open the Rename Shared Tab modal (no game restart needed).\n\n"
+	   << "presets = [\n";
+	for (const auto& name : presets) {
+		ss << "  \"" << escapeJson(name) << "\",\n";
+	}
+	ss << "]\n";
+	std::ofstream f(tomlPath, std::ios::binary | std::ios::trunc);
+	if (!f.is_open()) return false;
+	std::string text = ss.str();
+	f.write(text.data(), static_cast<std::streamsize>(text.size()));
+	return f.good();
+}
+
+inline std::vector<std::string> loadOrCreatePresetsToml(const std::string& tomlPath, size_t maxChars = 32) {
+	std::ifstream f(tomlPath, std::ios::binary);
+	if (!f.is_open()) {
+		auto defaults = defaultPresets();
+		writeDefaultPresetsToml(tomlPath, defaults);
+		return defaults;
+	}
+
+	std::ostringstream ss;
+	ss << f.rdbuf();
+	const std::string raw = ss.str();
+
+	// Strip # comments outside quotes
+	std::string clean;
+	clean.reserve(raw.size());
+	bool inDouble = false;
+	bool inSingle = false;
+	for (size_t i = 0; i < raw.size(); ++i) {
+		char c = raw[i];
+		if (!inDouble && !inSingle && c == '#') {
+			while (i < raw.size() && raw[i] != '\n') ++i;
+			if (i < raw.size()) clean.push_back('\n');
+			continue;
+		}
+		if (c == '\\' && inDouble && i + 1 < raw.size()) {
+			clean.push_back(c);
+			clean.push_back(raw[++i]);
+			continue;
+		}
+		if (c == '"' && !inSingle) inDouble = !inDouble;
+		else if (c == '\'' && !inDouble) inSingle = !inSingle;
+		clean.push_back(c);
+	}
+
+	size_t keyPos = clean.find("presets");
+	if (keyPos == std::string::npos) return defaultPresets();
+	size_t eqPos = clean.find('=', keyPos + 7);
+	if (eqPos == std::string::npos) return defaultPresets();
+	size_t lbPos = clean.find('[', eqPos + 1);
+	if (lbPos == std::string::npos) return defaultPresets();
+
+	std::vector<std::string> out;
+	size_t i = lbPos + 1;
+	while (i < clean.size()) {
+		detail::skipWs(clean, i);
+		if (i >= clean.size() || clean[i] == ']') break;
+		if (clean[i] == ',') { ++i; continue; }
+		if (clean[i] == '"') {
+			std::string val;
+			if (!detail::parseString(clean, i, val)) break;
+			val = trimUtf8(val);
+			if (val.size() > maxChars) val.resize(maxChars);
+			if (!val.empty()) out.push_back(std::move(val));
+		} else if (clean[i] == '\'') {
+			++i;
+			size_t start = i;
+			while (i < clean.size() && clean[i] != '\'') ++i;
+			std::string val = trimUtf8(clean.substr(start, i - start));
+			if (i < clean.size()) ++i;
+			if (val.size() > maxChars) val.resize(maxChars);
+			if (!val.empty()) out.push_back(std::move(val));
+		} else {
+			++i;
+		}
+	}
+
+	return out.empty() ? defaultPresets() : out;
 }
 
 } // namespace StashTabStorage
