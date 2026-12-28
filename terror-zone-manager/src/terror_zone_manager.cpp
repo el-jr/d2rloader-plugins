@@ -31,7 +31,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.3.2",
+	.version     = "2.5.5",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -102,6 +102,7 @@ int  g_modeSwitchResyncTicks = 0;
 ControllerInput::Poller g_controller;
 std::atomic<bool>       g_tzBarFocused{false};
 std::atomic<uint64_t>   g_suppressSettingsUntilMs{0};
+int                     g_selectedSlot = 0;
 int  g_halfDay          = 0;  // 0 = AM (00:00..11:30), 1 = PM (12:00..23:30)
 int  g_findPage         = 0;  // 0 = zones 0..23, 1 = zones 24..33
 int  g_slotZoneIndices[kSlotsPerView] = {};
@@ -399,7 +400,7 @@ std::string BuildModalLayoutJson() {
             "pressedFrame": 1,
             "disabledFrame": 2,
             "hoveredFrame": 3,
-            "textString": "Resync Time",
+            "textString": "Resync TZ",
             "text/style": "$StyleFEButtonText",
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -511,7 +512,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabCalBtn",
           "fields": {
-            "rect": { "x": 392, "y": 256, "width": 300, "height": 72 },
+            "rect": { "x": 440, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "TODAY'S ZONES",
@@ -524,7 +525,7 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "TabCalActBtn",
           "fields": {
-            "rect": { "x": 392, "y": 256, "width": 300, "height": 72 },
+            "rect": { "x": 440, "y": 256, "width": 300, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-active",
             "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
             "textString": "TODAY'S ZONES",
@@ -537,10 +538,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewPm",
           "fields": {
-            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "rect": { "x": 1346, "y": 256, "width": 340, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-next",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "PM (12-23)     ",
+            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 1,
+            "textString": "",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -550,10 +551,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnViewAm",
           "fields": {
-            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "rect": { "x": 990, "y": 256, "width": 340, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-prev",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "     AM (00-11)",
+            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 1,
+            "textString": "",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -563,10 +564,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnNextPage",
           "fields": {
-            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "rect": { "x": 1346, "y": 256, "width": 340, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-next",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "NEXT PAGE     ",
+            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 1,
+            "textString": "",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -576,10 +577,10 @@ std::string BuildModalLayoutJson() {
           "type": "ButtonWidget",
           "name": "BtnPrevPage",
           "fields": {
-            "rect": { "x": 1402, "y": 256, "width": 340, "height": 72 },
+            "rect": { "x": 990, "y": 256, "width": 340, "height": 72 },
             "filename": "d2rloader/terror-zone-manager/tab-btn-prev",
-            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 3,
-            "textString": "     PREV PAGE",
+            "normalFrame": 0, "hoveredFrame": 1, "pressedFrame": 2, "disabledFrame": 1,
+            "textString": "",
             "text/style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "dropShadow": "$DefaultDropShadow" },
             "textColor": "$LightButtonTextColor",
             "sound": "cursor_menu_select_hd"
@@ -669,6 +670,133 @@ std::string BuildModalLayoutJson() {
 	}
 
 	j += R"json(        {
+          "type": "ButtonWidget",
+          "name": "ModalFocusTrap",
+          "fields": {
+            "rect": { "x": 0, "y": 0, "width": 1, "height": 1 },
+            "navigation": {
+              "up": { "panelBoundary": true },
+              "down": { "panelBoundary": true },
+              "left": { "panelBoundary": true },
+              "right": { "panelBoundary": true }
+            }
+          }
+        },
+        {
+          "type": "RectangleWidget",
+          "name": "TodayNowGreen",
+          "fields": {
+            "rect": { "x": 89, "y": 378, "width": 790, "height": 44 },
+            "color": [0.12, 0.58, 0.22, 0.36]
+          }
+        },
+        {
+          "type": "RectangleWidget",
+          "name": "TodayNowRed",
+          "fields": {
+            "rect": { "x": 89, "y": 378, "width": 790, "height": 44 },
+            "color": [0.68, 0.14, 0.14, 0.38]
+          }
+        },
+        {
+          "type": "RectangleWidget",
+          "name": "CtrlSlotHighlight",
+          "fields": {
+            "rect": { "x": 89, "y": 378, "width": 790, "height": 44 },
+            "color": [0.78, 0.62, 0.24, 0.28]
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphSlotA",
+          "fields": {
+            "rect": { "x": 825, "y": 378, "width": 48, "height": 44 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "NavLeftActiveText",
+          "fields": {
+            "rect": { "x": 1030, "y": 256, "width": 290, "height": 72 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorGoldYellow", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "NavLeftGrayText",
+          "fields": {
+            "rect": { "x": 1030, "y": 256, "width": 290, "height": 72 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "NavRightActiveText",
+          "fields": {
+            "rect": { "x": 1356, "y": 256, "width": 290, "height": 72 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorGoldYellow", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "NavRightGrayText",
+          "fields": {
+            "rect": { "x": 1356, "y": 256, "width": 290, "height": 72 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 22, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorLightGray", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphModeY",
+          "fields": {
+            "rect": { "x": 380, "y": 268, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphPrevLT",
+          "fields": {
+            "rect": { "x": 924, "y": 268, "width": 60, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphNextRT",
+          "fields": {
+            "rect": { "x": 1692, "y": 268, "width": 60, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 26, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphResyncX",
+          "fields": {
+            "rect": { "x": 578, "y": 1140, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
+          "type": "TextBoxWidget",
+          "name": "CtrlGlyphCloseB",
+          "fields": {
+            "rect": { "x": 1184, "y": 1140, "width": 56, "height": 48 },
+            "text": "",
+            "style": { "fontFace": "Formal", "pointSize": 28, "alignment": { "h": "center", "v": "center" }, "fontColor": "$FontColorWhite", "dropShadow": "$DefaultDropShadow" }
+          }
+        },
+        {
           "type": "TextBoxWidget",
           "name": "FooterText",
           "fields": {
@@ -891,10 +1019,10 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 		const int64_t dayStart = LocalMidnightUnix(0);
 		const int slotsPerDay = static_cast<int>(86400 / dur);
 		const bool needsHalfToggle = (slotsPerDay > kSlotsPerView);
-		const int wantToggle = needsHalfToggle ? (g_halfDay == 0 ? 0 : 1) : 4;
+		const int wantToggle = needsHalfToggle ? 0 : 4;
 		if (g_lastToggleState != wantToggle) {
 			SetVisible(ctx, g_modalWidget, "BtnViewPm",   wantToggle == 0);
-			SetVisible(ctx, g_modalWidget, "BtnViewAm",   wantToggle == 1);
+			SetVisible(ctx, g_modalWidget, "BtnViewAm",   wantToggle == 0);
 			SetVisible(ctx, g_modalWidget, "BtnNextPage", false);
 			SetVisible(ctx, g_modalWidget, "BtnPrevPage", false);
 			g_lastToggleState = wantToggle;
@@ -911,6 +1039,7 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 		SetText(ctx, g_modalWidget, "SubHeaderText",
 			FormatDateHeading(dayStart) + "   |   " + rangeLabel + "   —   " + statusNote);
 
+		bool foundNowOnPage = false;
 		for (int i = 0; i < kSlotsPerView; ++i) {
 			char txt[24];
 			std::snprintf(txt, sizeof(txt), "Slot%dText", i);
@@ -921,20 +1050,53 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 				g_slotZoneIndices[i] = -1;
 
 				const bool isNow = (TzEngine::FloorToSlot(slotTs) == realSlot);
-				const int wantState = (isNow && !snap.active) ? 4 : 3;
-				ApplySlotVisualState(ctx, i, wantState);
+				ApplySlotVisualState(ctx, i, 3);
 				SetVisible(ctx, g_modalWidget, txt, true);
 
 				std::string label = "[" + FormatSlotHHMM(slotTs) + "]  " + NativeZoneNameForTimestamp(slotTs);
-				if (isNow) {
-					label += snap.active ? "  (Native Now - Overridden)" : "  [NOW]";
-				}
 				SetText(ctx, g_modalWidget, txt, label);
+
+				if (isNow) {
+					foundNowOnPage = true;
+					const int col = i / 12;
+					const int row = i % 12;
+					const int rx = (col == 0) ? 89 : 939;
+					const int ry = 378 + row * 46;
+					const char* hlName = snap.active ? "TodayNowRed" : "TodayNowGreen";
+					D2RL::Widgets::WidgetHandle hlH = D2RL::Widgets::InvalidHandle;
+					if (g_widgets->findWidget(ctx, g_modalWidget, hlName, &hlH) == D2RL::Widgets::Result::Success &&
+					    hlH != D2RL::Widgets::InvalidHandle &&
+					    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetRectFieldEnd)) {
+						const D2RL::Widgets::Rect r { rx, ry, 790, 44 };
+						g_widgets->setWidgetRect(ctx, hlH, &r);
+					}
+					SetVisible(ctx, g_modalWidget, "TodayNowGreen", !snap.active);
+					SetVisible(ctx, g_modalWidget, "TodayNowRed",    snap.active);
+				}
 			} else {
 				g_slotZoneIndices[i] = -1;
 				ApplySlotVisualState(ctx, i, 0);
 				SetVisible(ctx, g_modalWidget, txt, false);
 			}
+		}
+		if (!foundNowOnPage) {
+			SetVisible(ctx, g_modalWidget, "TodayNowGreen", false);
+			SetVisible(ctx, g_modalWidget, "TodayNowRed",   false);
+		}
+		if (needsHalfToggle) {
+			SetText(ctx, g_modalWidget, "NavLeftActiveText",  "AM (00-11)");
+			SetText(ctx, g_modalWidget, "NavLeftGrayText",    "AM (00-11)");
+			SetText(ctx, g_modalWidget, "NavRightActiveText", "PM (12-23)");
+			SetText(ctx, g_modalWidget, "NavRightGrayText",   "PM (12-23)");
+			SetVisible(ctx, g_modalWidget, "NavLeftActiveText",  g_halfDay != 0);
+			SetVisible(ctx, g_modalWidget, "NavLeftGrayText",    g_halfDay == 0);
+			SetVisible(ctx, g_modalWidget, "NavRightActiveText", g_halfDay != 1);
+			SetVisible(ctx, g_modalWidget, "NavRightGrayText",   g_halfDay == 1);
+		} else {
+			SetVisible(ctx, g_modalWidget, "NavLeftActiveText",  false);
+			SetVisible(ctx, g_modalWidget, "NavLeftGrayText",    false);
+			SetVisible(ctx, g_modalWidget, "NavRightActiveText", false);
+			SetVisible(ctx, g_modalWidget, "NavRightGrayText",   false);
 		}
 	} else {
 		// SELECT ZONES VIEW (MULTI-SELECT, IN-GAME PROGRESSION ORDER)
@@ -942,12 +1104,30 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 		const int totalZones = static_cast<int>(orderedZones.size());
 		const int totalPages = (totalZones + kSlotsPerView - 1) / kSlotsPerView;
 		if (g_findPage >= totalPages) g_findPage = 0;
-		const int wantToggle = (totalPages > 1) ? (g_findPage == 0 ? 2 : 3) : 4;
+		SetVisible(ctx, g_modalWidget, "TodayNowGreen", false);
+		SetVisible(ctx, g_modalWidget, "TodayNowRed",   false);
+		if (totalPages > 1) {
+			SetText(ctx, g_modalWidget, "NavLeftActiveText",  "PAGE 1");
+			SetText(ctx, g_modalWidget, "NavLeftGrayText",    "PAGE 1");
+			SetText(ctx, g_modalWidget, "NavRightActiveText", "PAGE 2");
+			SetText(ctx, g_modalWidget, "NavRightGrayText",   "PAGE 2");
+			SetVisible(ctx, g_modalWidget, "NavLeftActiveText",  g_findPage != 0);
+			SetVisible(ctx, g_modalWidget, "NavLeftGrayText",    g_findPage == 0);
+			SetVisible(ctx, g_modalWidget, "NavRightActiveText", g_findPage != 1);
+			SetVisible(ctx, g_modalWidget, "NavRightGrayText",   g_findPage == 1);
+		} else {
+			SetVisible(ctx, g_modalWidget, "NavLeftActiveText",  false);
+			SetVisible(ctx, g_modalWidget, "NavLeftGrayText",    false);
+			SetVisible(ctx, g_modalWidget, "NavRightActiveText", false);
+			SetVisible(ctx, g_modalWidget, "NavRightGrayText",   false);
+		}
+
+		const int wantToggle = (totalPages > 1) ? 2 : 4;
 		if (g_lastToggleState != wantToggle) {
 			SetVisible(ctx, g_modalWidget, "BtnViewPm",   false);
 			SetVisible(ctx, g_modalWidget, "BtnViewAm",   false);
 			SetVisible(ctx, g_modalWidget, "BtnNextPage", wantToggle == 2);
-			SetVisible(ctx, g_modalWidget, "BtnPrevPage", wantToggle == 3);
+			SetVisible(ctx, g_modalWidget, "BtnPrevPage", wantToggle == 2);
 			g_lastToggleState = wantToggle;
 		}
 
@@ -998,6 +1178,164 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 // Main UI Sync Callback (UI Thread Only)
 // ---------------------------------------------------------------------------
 void HandleAction(const char* cmd) noexcept;
+
+void RestoreMainMenuControllerFocus(const D2RL::PluginContext* ctx) noexcept {
+	if (g_lastIsController != 1 || !g_widgets ||
+	    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
+		return;
+	}
+	D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
+	    mainMenu != D2RL::Widgets::InvalidHandle) {
+		D2RL::Widgets::WidgetHandle targetH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
+		    targetH == D2RL::Widgets::InvalidHandle) {
+			g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
+		}
+		if (targetH != D2RL::Widgets::InvalidHandle) {
+			(void)g_widgets->focusWidget(ctx, targetH);
+		}
+	}
+}
+
+void UpdateModalControllerGlyphs(const D2RL::PluginContext* ctx) noexcept {
+	if (g_modalWidget == D2RL::Widgets::InvalidHandle) return;
+	const bool showCtrl = (g_lastIsController == 1);
+	if (!showCtrl) {
+		SetVisible(ctx, g_modalWidget, "CtrlSlotHighlight", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphSlotA",    false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphModeY",    false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphPrevLT",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphNextRT",   false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphResyncX",  false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphCloseB",   false);
+		return;
+	}
+	auto setGlyph = [&](const char* widgetName, D2RL::Input::ControllerButton btn, const char* fallback) {
+		char buf[64] = {};
+		uint32_t req = 0;
+		if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetGlyphTextFieldEnd) &&
+		    g_widgets->getGlyphText != nullptr &&
+		    g_widgets->getGlyphText(ctx, btn, buf, sizeof(buf), &req) == D2RL::Widgets::Result::Success &&
+		    buf[0] != '\0') {
+			SetText(ctx, g_modalWidget, widgetName, buf);
+		} else {
+			SetText(ctx, g_modalWidget, widgetName, fallback);
+		}
+	};
+	setGlyph("CtrlGlyphSlotA",   D2RL::Input::ControllerButton::A,            "A");
+	setGlyph("CtrlGlyphModeY",   D2RL::Input::ControllerButton::Y,            "Y");
+	setGlyph("CtrlGlyphPrevLT",  D2RL::Input::ControllerButton::LeftTrigger,  "LT");
+	setGlyph("CtrlGlyphNextRT",  D2RL::Input::ControllerButton::RightTrigger, "RT");
+	setGlyph("CtrlGlyphResyncX", D2RL::Input::ControllerButton::X,            "X");
+	setGlyph("CtrlGlyphCloseB",  D2RL::Input::ControllerButton::B,            "B");
+
+	SetVisible(ctx, g_modalWidget, "CtrlGlyphModeY",   true);
+	SetVisible(ctx, g_modalWidget, "CtrlGlyphPrevLT",  true);
+	SetVisible(ctx, g_modalWidget, "CtrlGlyphNextRT",  true);
+	SetVisible(ctx, g_modalWidget, "CtrlGlyphResyncX", true);
+	SetVisible(ctx, g_modalWidget, "CtrlGlyphCloseB",  true);
+
+	if (g_modalMode == 1) {
+		int validCount = 0;
+		for (int i = 0; i < kSlotsPerView; ++i) {
+			if (g_slotZoneIndices[i] >= 0) validCount = i + 1;
+		}
+		if (validCount > 0) {
+			if (g_selectedSlot < 0) g_selectedSlot = 0;
+			if (g_selectedSlot >= validCount) g_selectedSlot = validCount - 1;
+			const int col = g_selectedSlot / 12;
+			const int row = g_selectedSlot % 12;
+			const int x = (col == 0) ? 89 : 939;
+			const int y = 378 + row * 46;
+			D2RL::Widgets::WidgetHandle hlH = D2RL::Widgets::InvalidHandle;
+			if (g_widgets->findWidget(ctx, g_modalWidget, "CtrlSlotHighlight", &hlH) == D2RL::Widgets::Result::Success &&
+			    hlH != D2RL::Widgets::InvalidHandle &&
+			    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetRectFieldEnd)) {
+				const D2RL::Widgets::Rect r { x, y, 790, 44 };
+				g_widgets->setWidgetRect(ctx, hlH, &r);
+			}
+			D2RL::Widgets::WidgetHandle aH = D2RL::Widgets::InvalidHandle;
+			if (g_widgets->findWidget(ctx, g_modalWidget, "CtrlGlyphSlotA", &aH) == D2RL::Widgets::Result::Success &&
+			    aH != D2RL::Widgets::InvalidHandle &&
+			    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetRectFieldEnd)) {
+				const D2RL::Widgets::Rect r { x + 736, y, 48, 44 };
+				g_widgets->setWidgetRect(ctx, aH, &r);
+			}
+			SetVisible(ctx, g_modalWidget, "CtrlSlotHighlight", true);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphSlotA",    true);
+		} else {
+			SetVisible(ctx, g_modalWidget, "CtrlSlotHighlight", false);
+			SetVisible(ctx, g_modalWidget, "CtrlGlyphSlotA",    false);
+		}
+	} else {
+		SetVisible(ctx, g_modalWidget, "CtrlSlotHighlight", false);
+		SetVisible(ctx, g_modalWidget, "CtrlGlyphSlotA",    false);
+	}
+}
+
+void PollModalControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
+	if (!g_controller.IsAvailable() || g_modalWidget == D2RL::Widgets::InvalidHandle) return;
+	if (!g_controller.Poll(g_frameCounter.load(std::memory_order_relaxed)) || !g_controller.AnyPressed()) return;
+
+	if (g_controller.Pressed(ControllerInput::kBtnB)) {
+		HandleAction("CloseModal");
+		RestoreMainMenuControllerFocus(ctx);
+		return;
+	}
+	if (g_controller.Pressed(ControllerInput::kBtnX)) {
+		HandleAction("Resync");
+		return;
+	}
+	if (g_controller.Pressed(ControllerInput::kBtnY)) {
+		HandleAction(g_modalMode == 1 ? "ModeCal" : "ModeFind");
+		return;
+	}
+	if (g_controller.Pressed(ControllerInput::kBtnLeftTrigger)) {
+		HandleAction(g_modalMode == 0 ? "ViewAm" : "Page1");
+		g_selectedSlot = 0;
+		return;
+	}
+	if (g_controller.Pressed(ControllerInput::kBtnRightTrigger)) {
+		HandleAction(g_modalMode == 0 ? "ViewPm" : "Page2");
+		g_selectedSlot = 0;
+		return;
+	}
+	if (g_modalMode == 1) {
+		int validCount = 0;
+		for (int i = 0; i < kSlotsPerView; ++i) {
+			if (g_slotZoneIndices[i] >= 0) validCount = i + 1;
+		}
+		if (validCount <= 0) return;
+
+		bool moved = false;
+		if (g_controller.Pressed(ControllerInput::kBtnDpadUp)) {
+			g_selectedSlot = (g_selectedSlot - 1 + validCount) % validCount;
+			moved = true;
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadDown)) {
+			g_selectedSlot = (g_selectedSlot + 1) % validCount;
+			moved = true;
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadLeft)) {
+			if (g_selectedSlot >= 12) {
+				g_selectedSlot -= 12;
+				moved = true;
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadRight)) {
+			if (g_selectedSlot + 12 < validCount) {
+				g_selectedSlot += 12;
+				moved = true;
+			}
+		} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
+			char cmd[24];
+			std::snprintf(cmd, sizeof(cmd), "Pick%d", g_selectedSlot);
+			HandleAction(cmd);
+			return;
+		}
+		if (moved) {
+			UpdateModalControllerGlyphs(ctx);
+		}
+	}
+}
 
 bool IsSeedBarRingVisible(const D2RL::PluginContext* ctx) noexcept {
 	if (!g_widgets || !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetStateFieldEnd)) return false;
@@ -1227,10 +1565,10 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 					BindClick(ctx, g_modalWidget, "TabCalActBtn",  "ModeCal");
 					BindClick(ctx, g_modalWidget, "TabFindBtn",    "ModeFind");
 					BindClick(ctx, g_modalWidget, "TabFindActBtn", "ModeFind");
-					BindClick(ctx, g_modalWidget, "BtnViewPm",     "ToggleHalf");
-					BindClick(ctx, g_modalWidget, "BtnViewAm",     "ToggleHalf");
-					BindClick(ctx, g_modalWidget, "BtnNextPage",   "ToggleHalf");
-					BindClick(ctx, g_modalWidget, "BtnPrevPage",   "ToggleHalf");
+					BindClick(ctx, g_modalWidget, "BtnViewPm",     "ViewPm");
+					BindClick(ctx, g_modalWidget, "BtnViewAm",     "ViewAm");
+					BindClick(ctx, g_modalWidget, "BtnNextPage",   "Page2");
+					BindClick(ctx, g_modalWidget, "BtnPrevPage",   "Page1");
 					for (int i = 0; i < kSlotsPerView; ++i) {
 						char nBtn[24], aBtn[24], cmd[24];
 						std::snprintf(nBtn, sizeof(nBtn), "Slot%dBtn", i);
@@ -1241,9 +1579,19 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 					}
 					g_modalEventsBound = true;
 					g_modalDirty.store(true, std::memory_order_release);
+					if (g_lastIsController == 1 &&
+					    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
+						D2RL::Widgets::WidgetHandle trapH = D2RL::Widgets::InvalidHandle;
+						if (g_widgets->findWidget(ctx, g_modalWidget, "ModalFocusTrap", &trapH) == D2RL::Widgets::Result::Success &&
+						    trapH != D2RL::Widgets::InvalidHandle) {
+							(void)g_widgets->focusWidget(ctx, trapH);
+						}
+					}
 				}
 				const bool full = g_modalDirty.exchange(false, std::memory_order_acq_rel);
 				RefreshModalContents(ctx, full);
+				UpdateModalControllerGlyphs(ctx);
+				PollModalControllerOnUiThread(ctx);
 			}
 		}
 	} else if (modalOpen) {
@@ -1251,6 +1599,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 		g_modalWidget         = D2RL::Widgets::InvalidHandle;
 		g_modalEventsBound    = false;
 		g_modalActuallyOpened = false;
+		RestoreMainMenuControllerFocus(ctx);
 	}
 }
 
@@ -1314,6 +1663,34 @@ void HandleAction(const char* cmd) noexcept {
 		RequestUiSync();
 		return;
 	}
+	if (std::strcmp(cmd, "ViewAm") == 0 || std::strcmp(cmd, "Page1") == 0) {
+		if (g_modalMode == 0) {
+			if (g_halfDay != 0) {
+				g_halfDay = 0;
+				g_modalDirty.store(true, std::memory_order_release);
+				RequestUiSync();
+			}
+		} else if (g_findPage != 0) {
+			g_findPage = 0;
+			g_modalDirty.store(true, std::memory_order_release);
+			RequestUiSync();
+		}
+		return;
+	}
+	if (std::strcmp(cmd, "ViewPm") == 0 || std::strcmp(cmd, "Page2") == 0) {
+		if (g_modalMode == 0) {
+			if (g_halfDay != 1) {
+				g_halfDay = 1;
+				g_modalDirty.store(true, std::memory_order_release);
+				RequestUiSync();
+			}
+		} else if (g_findPage != 1) {
+			g_findPage = 1;
+			g_modalDirty.store(true, std::memory_order_release);
+			RequestUiSync();
+		}
+		return;
+	}
 	if (std::strcmp(cmd, "ToggleHalf") == 0) {
 		if (g_modalMode == 0) {
 			g_halfDay = 1 - g_halfDay;
@@ -1362,6 +1739,11 @@ D2RL::SharedEvents::UiMessageAction __cdecl OnUiMessage(const D2RL::PluginContex
                                                         void*) noexcept {
 	if (!ev || !ev->target || !ev->command) return D2RL::SharedEvents::UiMessageAction::Continue;
 
+	if (g_modalWantOpen.load(std::memory_order_acquire) &&
+	    (std::strcmp(ev->target, "CharacterSelect") == 0 ||
+	     std::strcmp(ev->target, "MainMenuHD") == 0)) {
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
 	if ((g_tzBarFocused.load(std::memory_order_acquire) ||
 	     GetTickCount64() < g_suppressSettingsUntilMs.load(std::memory_order_acquire)) &&
 	    std::strcmp(ev->target, "PanelManager") == 0 &&

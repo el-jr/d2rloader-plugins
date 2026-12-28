@@ -18,6 +18,8 @@ inline constexpr uint16_t kBtnLeftThumb     = 0x0040; // L3
 inline constexpr uint16_t kBtnRightThumb    = 0x0080; // R3
 inline constexpr uint16_t kBtnLeftShoulder  = 0x0100; // LB
 inline constexpr uint16_t kBtnRightShoulder = 0x0200; // RB
+inline constexpr uint16_t kBtnLeftTrigger   = 0x0400; // LT (synthesized from bLeftTrigger)
+inline constexpr uint16_t kBtnRightTrigger  = 0x0800; // RT (synthesized from bRightTrigger)
 inline constexpr uint16_t kBtnA             = 0x1000;
 inline constexpr uint16_t kBtnB             = 0x2000;
 inline constexpr uint16_t kBtnX             = 0x4000;
@@ -115,6 +117,8 @@ public:
 		else if (st.Gamepad.sThumbLY < -kStickDeadzone) cur |= kBtnDpadDown;
 		if (st.Gamepad.sThumbLX < -kStickDeadzone)      cur |= kBtnDpadLeft;
 		else if (st.Gamepad.sThumbLX > kStickDeadzone)  cur |= kBtnDpadRight;
+		if (st.Gamepad.bLeftTrigger > 120)              cur |= kBtnLeftTrigger;
+		if (st.Gamepad.bRightTrigger > 120)             cur |= kBtnRightTrigger;
 
 		// Rising-edge presses
 		uint16_t rising = static_cast<uint16_t>(cur & ~prevButtons_);
