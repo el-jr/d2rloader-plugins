@@ -24,7 +24,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "stash-dropdown",
 	.name        = "Stash Dropdown",
-	.version     = "1.3.0",
+	.version     = "1.3.1",
 	.author      = "Juni",
 	.description = "Scrollable gothic dropdown menu and right-click tab renaming for D2RLoader shared stash pages.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -126,7 +126,10 @@ UiBox g_bankBgUiBox;      // Stash panel background bounds (exact panel origin i
 float g_bankUiScale = 0.6666667f;
 
 // Dropdown panel state (UI thread)
-bool  g_dropdownOpen      = false;
+bool     g_dropdownOpen      = false;
+bool     g_selectHoldActive  = false;
+bool     g_selectHoldFired   = false;
+uint64_t g_selectHoldStartMs = 0;
 int   g_scrollOffset      = 0;
 int   g_visibleRows       = 0;
 int   g_hoveredRow        = -1;
@@ -142,9 +145,10 @@ UiBox g_scrollTrackUi;
 UiBox g_scrollThumbUi;
 
 // Rename modal state (UI thread)
-bool g_modalOpen       = false;
-int  g_renamePageIndex = -1; // 0-based shared page index being renamed
-int  g_presetIndex     = -1;
+bool g_modalOpen               = false;
+int  g_renamePageIndex         = -1; // 0-based shared page index being renamed
+int  g_presetIndex             = -1;
+int  g_modalFocusPresetsFrames = 0;
 
 // Multi-step page jump state
 std::atomic<int>  g_jumpTargetPage { -1 };
@@ -897,7 +901,17 @@ void restoreControllerLegend() {
 
 void syncCtrlHintPanel() {
 	if (!g_panels || !g_widgets || g_ctrlHintPanelHandle == D2RL::Panels::InvalidHandle) return;
-	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen;
+	bool cursorOnInventory = false;
+	if (!g_dropdownOpen && g_bankBgUiBox.valid && g_input && g_input->getInputState) {
+		D2RL::Input::InputState is {};
+		is.structSize = D2RL::Input::InputStateSize;
+		if (g_input->getInputState(g_ctx, &is) == D2RL::Input::Result::Success) {
+			if (is.uiX > (g_bankBgUiBox.x + g_bankBgUiBox.w)) {
+				cursorOnInventory = true;
+			}
+		}
+	}
+	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen && !cursorOnInventory;
 	if (!wantOpen) {
 		restoreControllerLegend();
 		if (g_ctrlHintOpen) {
@@ -939,13 +953,13 @@ void syncCtrlHintPanel() {
 	}
 
 	// Shift native Legend right by halfWidth to keep the combined bottom bar centered with zero vibration
-	constexpr int32_t kPromptHalfW = 340;
-	constexpr int32_t kPromptGap   = 44;
+	const int32_t promptHalfW = g_dropdownOpen ? 165 : 195;
+	constexpr int32_t kPromptGap = 20;
 	if (!g_legendShifted || legendLocal.x != g_legendShiftedX) {
-		g_legendOrigX    = legendLocal.x;
-		g_legendShiftedX = g_legendOrigX + kPromptHalfW;
-		g_legendShifted  = true;
+		g_legendOrigX = legendLocal.x;
 	}
+	g_legendShiftedX = g_legendOrigX + promptHalfW;
+	g_legendShifted  = true;
 	if (legendLocal.x != g_legendShiftedX) {
 		D2RL::Widgets::Rect shifted = legendLocal;
 		shifted.x = g_legendShiftedX;
@@ -988,19 +1002,17 @@ void syncCtrlHintPanel() {
 		D2RL::Widgets::Rect r { localX, localY, kHintW, kHintH };
 		g_widgets->setWidgetRect(g_ctx, textH, &r);
 
-		std::string label = "Select Open Tab Dropdown    Y Rename Tab";
+		std::string selGlyph = "Select ";
 		if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetGlyphTextFieldEnd) && g_widgets->getGlyphText) {
 			char selBuf[128] = {};
-			char yBuf[128]   = {};
-			uint32_t req1 = 0, req2 = 0;
-			const bool gotSel = (g_widgets->getGlyphText(g_ctx, D2RL::Input::ControllerButton::Select, selBuf, sizeof(selBuf), &req1) == D2RL::Widgets::Result::Success && selBuf[0] != '\0');
-			const bool gotY   = (g_widgets->getGlyphText(g_ctx, D2RL::Input::ControllerButton::Y,      yBuf,   sizeof(yBuf),   &req2) == D2RL::Widgets::Result::Success && yBuf[0]   != '\0');
-			if (gotSel && gotY) {
-				label = std::string(selBuf) + "Open Tab Dropdown    " + std::string(yBuf) + "Rename Tab";
-			} else if (gotSel) {
-				label = std::string(selBuf) + "Open Tab Dropdown    Y Rename Tab";
+			uint32_t req1 = 0;
+			if (g_widgets->getGlyphText(g_ctx, D2RL::Input::ControllerButton::Select, selBuf, sizeof(selBuf), &req1) == D2RL::Widgets::Result::Success && selBuf[0] != '\0') {
+				selGlyph = selBuf;
 			}
 		}
+		std::string label = g_dropdownOpen
+			? (selGlyph + "Hold to Rename")
+			: (selGlyph + "Open Tab Dropdown");
 		g_widgets->setText(g_ctx, textH, label.c_str());
 		g_widgets->releaseHandle(g_ctx, textH);
 	}
@@ -1014,6 +1026,8 @@ void closeDropdown() {
 	g_dropdownOpen     = false;
 	g_hoveredRow       = -1;
 	g_draggingThumb    = false;
+	g_selectHoldActive = false;
+	g_selectHoldFired  = false;
 	g_dropBoxUi        = {};
 	if (g_panels && g_panels->closePanel && g_dropdownPanelHandle != D2RL::Panels::InvalidHandle) {
 		g_panels->closePanel(g_ctx, g_dropdownPanelHandle);
@@ -1347,9 +1361,10 @@ void openRenameModal(int page0Based) {
 	if (!g_presetsTomlPath.empty()) {
 		g_presets = StashTabStorage::loadOrCreatePresetsToml(g_presetsTomlPath, kMaxNameChars);
 	}
-	g_renamePageIndex = page0Based;
-	g_presetIndex     = -1;
-	g_modalOpen       = true;
+	g_renamePageIndex         = page0Based;
+	g_presetIndex             = -1;
+	g_modalOpen               = true;
+	g_modalFocusPresetsFrames = g_controllerMode ? 4 : 0;
 	g_panels->openPanel(g_ctx, g_modalPanelHandle);
 	bindAndPopulateRenameModal(10);
 	updateHoverTooltip();
@@ -1566,18 +1581,37 @@ D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D
 		return D2RL::Input::InputEventResult::Consume;
 	}
 
-	// 2b. Controller/Gamepad input (Select/View to toggle, A to select, B to close, D-Pad Up/Down to navigate, X/Y to rename)
+	// 2b. Controller/Gamepad input (Select to open, Hold Select to rename, A to select, B to close, D-Pad Up/Down to navigate)
 	if (ev->device == D2RL::Input::InputDevice::Controller) {
-		if (ev->kind != D2RL::Input::InputEventKind::Down) {
-			return D2RL::Input::InputEventResult::Native;
-		}
-
 		const auto btn = static_cast<D2RL::Input::ControllerButton>(ev->code);
 
 		if (btn == D2RL::Input::ControllerButton::Select) {
-			if (g_dropdownOpen) closeDropdown();
-			else openDropdown();
-			return D2RL::Input::InputEventResult::Consume;
+			if (ev->kind == D2RL::Input::InputEventKind::Down) {
+				if (!g_dropdownOpen) {
+					openDropdown();
+				} else {
+					g_selectHoldActive  = true;
+					g_selectHoldFired   = false;
+					g_selectHoldStartMs = GetTickCount64();
+				}
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			if (ev->kind == D2RL::Input::InputEventKind::Up || ev->kind == D2RL::Input::InputEventKind::Cancel) {
+				if (g_selectHoldActive) {
+					const bool wasFired = g_selectHoldFired;
+					g_selectHoldActive  = false;
+					g_selectHoldFired   = false;
+					if (!wasFired && g_dropdownOpen) {
+						closeDropdown();
+					}
+					return D2RL::Input::InputEventResult::Consume;
+				}
+			}
+			return D2RL::Input::InputEventResult::Native;
+		}
+
+		if (ev->kind != D2RL::Input::InputEventKind::Down) {
+			return D2RL::Input::InputEventResult::Native;
 		}
 
 		float ux = ev->uiX;
@@ -1653,19 +1687,6 @@ D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D
 				return D2RL::Input::InputEventResult::Consume;
 			}
 			closeDropdown();
-			return D2RL::Input::InputEventResult::Consume;
-		}
-		if (btn == D2RL::Input::ControllerButton::Y) {
-			for (int i = 0; i < g_visibleRows; ++i) {
-				if (g_rowUiBoxes[i].contains(ux, uy)) {
-					openRenameModal(g_scrollOffset + i);
-					return D2RL::Input::InputEventResult::Consume;
-				}
-			}
-			if (g_hoveredRow >= 0 && g_hoveredRow < g_visibleRows) {
-				openRenameModal(g_scrollOffset + g_hoveredRow);
-				return D2RL::Input::InputEventResult::Consume;
-			}
 			return D2RL::Input::InputEventResult::Consume;
 		}
 		return D2RL::Input::InputEventResult::Native;
@@ -2023,7 +2044,31 @@ D2RL::Overlay::FrameResult __cdecl onOverlayFrameListener(const D2RL::PluginCont
 		stepPageJumpOnUiThread();
 	}
 
+	if (g_modalOpen && g_modalFocusPresetsFrames > 0 && g_controllerMode && g_widgets) {
+		--g_modalFocusPresetsFrames;
+		D2RL::Widgets::WidgetHandle modalH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findPanel(g_ctx, kModalFullName, &modalH) == D2RL::Widgets::Result::Success) {
+			D2RL::Widgets::WidgetHandle presetsH = D2RL::Widgets::InvalidHandle;
+			if (g_widgets->findWidget(g_ctx, modalH, "PresetsBtn", &presetsH) == D2RL::Widgets::Result::Success) {
+				if (g_widgets->clearFocus) g_widgets->clearFocus(g_ctx);
+				g_widgets->focusWidget(g_ctx, presetsH);
+				g_widgets->releaseHandle(g_ctx, presetsH);
+			}
+			g_widgets->releaseHandle(g_ctx, modalH);
+		}
+	}
+
 	if (g_stashOpen && g_onSharedStash && g_controllerMode) {
+		if (g_selectHoldActive && !g_selectHoldFired && g_dropdownOpen && !g_modalOpen) {
+			if (GetTickCount64() - g_selectHoldStartMs >= 350) {
+				g_selectHoldFired  = true;
+				g_selectHoldActive = false;
+				const int pageToRename = (g_hoveredRow >= 0 && g_hoveredRow < g_visibleRows)
+					? (g_scrollOffset + g_hoveredRow)
+					: g_currentPage;
+				openRenameModal(pageToRename);
+			}
+		}
 		syncCtrlHintPanel();
 	}
 
