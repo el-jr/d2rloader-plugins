@@ -1,17 +1,20 @@
-# Show Items HUD Button
+# Show Items HUD Indicator
 
-A native [D2RLoader](https://d2rloader.net/) plugin for **Diablo II: Resurrected** that replaces the bottom HUD Party button with an interactive **Show Items** indicator and toggle button.
+A native [D2RLoader](https://d2rloader.net/) plugin for **Diablo II: Resurrected** that displays a non-clickable **Show Items** ON/OFF indicator on the HUD in both Mouse & Keyboard and Controller modes.
 
 ## Features
 
 - **At-a-Glance Indicator**: A bright gold **Open Eye** shows that ground item labels are ON; a dimmed **Closed Eye** shows that they are OFF.
-- **Click or Hotkey Sync**: Click the HUD button at any time—or press your normal Show Items hotkey—to toggle ground item labels while keeping the indicator in sync.
-- **HUD-Aware & Resilient**: Automatically hides when the HUD is hidden and stays intact across quick game recreations.
-- **Client-Side Only**: Marked `D2RL::PluginFlags::Client` (untested on multiplayer).
+- **Non-Clickable**: Purely visual `ImageWidget` indicator—never intercepts clicks or shows hover highlights.
+- **M&K & Controller Support**:
+  - **Mouse & Keyboard**: Auto-docks onto the native HUD Party button slot (`(-386, -88)`) and syncs directly with `ShowItemsPanel`.
+  - **Controller**: Auto-docks centered inside the ornate dark square between the `RT` skill slot and the first belt slot (`(-36, -127)`), tracks `LB` (`L1`) toggle presses during gameplay, and hides cleanly when full-screen controller menus or dialogs are open.
+- **HUD-Aware & Resilient**: Automatically hides when the HUD is hidden and stays intact across quick game recreations and live M&K ↔ Controller switching.
+- **Client-Side Only**: Marked `D2RL::PluginFlags::Client`.
 
 ## Installation
 
-Requires D2RLoader 1.4.0+.
+Requires D2RLoader 1.4.2+ (PluginSDK 0.6.0+).
 
 1. Close Diablo II: Resurrected.
 2. Copy `d2rl-show-items-button.dll` into `<D2R>/d2rloader/plugins/`.
@@ -23,16 +26,18 @@ On first launch, D2RLoader creates `d2rloader/config/show-items-button.toml`:
 
 ```toml
 [show-items-button]
-# Set false to disable the HUD button without removing the plugin.
+# Set false to disable the HUD indicator without removing the plugin.
 enabled = true
 
-# Button offset relative to bottom-center of the screen (default replaces HUD Party slot).
-x = -384
-y = -87
+# Optional fine-tuning offset (in HD UI pixels) on top of automatic docking
+# onto the native HUD Party button slot in Mouse & Keyboard mode.
+offset_x = 0
+offset_y = 0
 
-# Key tapped when clicking the button to toggle D2R's Show Items.
-# Examples: "LAlt", "RAlt", "Space", "Tab", "Z", "F5", or a hex VK code like "0xA4".
-toggle_key = "LAlt"
+# Optional fine-tuning offset (in HD UI pixels) on top of automatic docking
+# onto the center ornate square (between RT and belt) in Controller mode.
+controller_offset_x = 0
+controller_offset_y = 0
 ```
 
 ## Building from Source
