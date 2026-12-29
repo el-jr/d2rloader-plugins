@@ -24,7 +24,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "stash-dropdown",
 	.name        = "Stash Dropdown",
-	.version     = "1.3.2",
+	.version     = "1.3.7",
 	.author      = "Juni",
 	.description = "Scrollable gothic dropdown menu and right-click tab renaming for D2RLoader shared stash pages.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -148,6 +148,7 @@ UiBox g_scrollThumbUi;
 bool g_modalOpen               = false;
 int  g_renamePageIndex         = -1; // 0-based shared page index being renamed
 int  g_presetIndex             = -1;
+int  g_modalBtnIdx             = 0; // 0=PresetsBtn, 1=SaveBtn, 2=ResetBtn, 3=CancelBtn
 int  g_modalFocusPresetsFrames = 0;
 
 // Multi-step page jump state
@@ -435,7 +436,15 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
       "type": "ClickCatcherWidget",
       "name": "ModalClickCatcher",
       "fields": {
-        "rect": { "x": -1600, "y": -900, "width": 3200, "height": 1800 }
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 }
+      }
+    },
+    {
+      "type": "RectangleWidget",
+      "name": "ModalScrim",
+      "fields": {
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 },
+        "color": [0.0, 0.0, 0.0, 0.55]
       }
     },
     {
@@ -500,6 +509,12 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
                 "fontColor": "$FontColorLightGray",
                 "pointSize": 24
               }
+            },
+            "navigation": {
+              "up": { "name": "NameInput" },
+              "down": { "name": "PresetsBtn" },
+              "left": { "name": "NameInput" },
+              "right": { "name": "NameInput" }
             }
           }
         },
@@ -515,7 +530,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
             "textString": "PRESETS",
             "pointSize": 36,
             "textColor": "$FontColorWhite",
-            "sound": "cursor_select"
+            "sound": "cursor_select",
+            "navigation": {
+              "up": { "name": "ResetBtn" },
+              "down": { "name": "ResetBtn" },
+              "left": { "name": "SaveBtn" },
+              "right": { "name": "SaveBtn" }
+            }
           }
         },
         {
@@ -530,7 +551,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
             "textString": "SAVE",
             "pointSize": 36,
             "textColor": "$FontColorWhite",
-            "sound": "cursor_select"
+            "sound": "cursor_select",
+            "navigation": {
+              "up": { "name": "CancelBtn" },
+              "down": { "name": "CancelBtn" },
+              "left": { "name": "PresetsBtn" },
+              "right": { "name": "PresetsBtn" }
+            }
           }
         },
         {
@@ -545,7 +572,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
             "textString": "RESET",
             "pointSize": 36,
             "textColor": "$FontColorWhite",
-            "sound": "cursor_select"
+            "sound": "cursor_select",
+            "navigation": {
+              "up": { "name": "PresetsBtn" },
+              "down": { "name": "PresetsBtn" },
+              "left": { "name": "CancelBtn" },
+              "right": { "name": "CancelBtn" }
+            }
           }
         },
         {
@@ -560,7 +593,13 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
             "textString": "CANCEL",
             "pointSize": 36,
             "textColor": "$FontColorWhite",
-            "sound": "cursor_select"
+            "sound": "cursor_select",
+            "navigation": {
+              "up": { "name": "SaveBtn" },
+              "down": { "name": "SaveBtn" },
+              "left": { "name": "ResetBtn" },
+              "right": { "name": "ResetBtn" }
+            }
           }
         }
       ]
@@ -864,7 +903,7 @@ void updateHoverTooltip() {
 				snap.visible        = true;
 				snap.anchorOverlayX = ovPt.x;
 				snap.anchorOverlayY = ovPt.y;
-				snap.text           = "Page " + std::to_string(g_currentPage + 1) + ": " + custom;
+				snap.text           = custom;
 			}
 		}
 	}
@@ -1353,6 +1392,7 @@ void openRenameModal(int page0Based) {
 	}
 	g_renamePageIndex         = page0Based;
 	g_presetIndex             = -1;
+	g_modalBtnIdx             = 0;
 	g_modalOpen               = true;
 	g_modalFocusPresetsFrames = g_controllerMode ? 4 : 0;
 	g_panels->openPanel(g_ctx, g_modalPanelHandle);
@@ -1540,10 +1580,41 @@ D2RL::SharedEvents::UiMessageAction __cdecl onUiMessage(const D2RL::PluginContex
 	return D2RL::SharedEvents::UiMessageAction::Continue;
 }
 
+void focusRenameModalButton(int idx, bool moveCursor) {
+	if (!g_widgets || idx < 0 || idx > 3) return;
+	static constexpr const char* kModalBtnNames[4] = { "PresetsBtn", "SaveBtn", "ResetBtn", "CancelBtn" };
+	D2RL::Widgets::WidgetHandle modalH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(g_ctx, kModalFullName, &modalH) == D2RL::Widgets::Result::Success) {
+		D2RL::Widgets::WidgetHandle btnH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findWidget(g_ctx, modalH, kModalBtnNames[idx], &btnH) == D2RL::Widgets::Result::Success) {
+			if (g_widgets->clearFocus) g_widgets->clearFocus(g_ctx);
+			g_widgets->focusWidget(g_ctx, btnH);
+			if (moveCursor && g_widgets->getWidgetScreenRect) {
+				D2RL::Widgets::ScreenRect sr {};
+				if (g_widgets->getWidgetScreenRect(g_ctx, btnH, &sr) == D2RL::Widgets::Result::Success &&
+				    sr.width > 0.0f && sr.height > 0.0f) {
+					HWND hwnd = GetForegroundWindow();
+					if (hwnd) {
+						POINT pt {
+							static_cast<LONG>(sr.x + sr.width * 0.5f),
+							static_cast<LONG>(sr.y + sr.height * 0.5f)
+						};
+						if (ClientToScreen(hwnd, &pt)) {
+							SetCursorPos(pt.x, pt.y);
+						}
+					}
+				}
+			}
+			g_widgets->releaseHandle(g_ctx, btnH);
+		}
+		g_widgets->releaseHandle(g_ctx, modalH);
+	}
+}
+
 D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D2RL::Input::InputEvent* ev, void*) noexcept {
 	if (!ev) return D2RL::Input::InputEventResult::Native;
 
-	// 1. Rename modal takes priority for Escape key / Controller B
+	// 1. Rename modal takes priority for Escape key / Controller input
 	if (g_modalOpen) {
 		if (ev->device == D2RL::Input::InputDevice::Keyboard &&
 		    ev->kind == D2RL::Input::InputEventKind::Down &&
@@ -1551,10 +1622,46 @@ D2RL::Input::InputEventResult __cdecl onInputEvent(const D2RL::PluginContext*, D
 			closeRenameModal();
 			return D2RL::Input::InputEventResult::Consume;
 		}
-		if (ev->device == D2RL::Input::InputDevice::Controller &&
-		    ev->kind == D2RL::Input::InputEventKind::Down &&
-		    static_cast<D2RL::Input::ControllerButton>(ev->code) == D2RL::Input::ControllerButton::B) {
-			closeRenameModal();
+		if (ev->device == D2RL::Input::InputDevice::Controller) {
+			const auto btn = static_cast<D2RL::Input::ControllerButton>(ev->code);
+			if (btn == D2RL::Input::ControllerButton::B) {
+				if (ev->kind == D2RL::Input::InputEventKind::Down) {
+					closeRenameModal();
+				}
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			if (btn == D2RL::Input::ControllerButton::DPadLeft ||
+			    btn == D2RL::Input::ControllerButton::DPadRight) {
+				if (ev->kind == D2RL::Input::InputEventKind::Down) {
+					g_modalBtnIdx ^= 1;
+					focusRenameModalButton(g_modalBtnIdx, true);
+				}
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			if (btn == D2RL::Input::ControllerButton::DPadUp ||
+			    btn == D2RL::Input::ControllerButton::DPadDown) {
+				if (ev->kind == D2RL::Input::InputEventKind::Down) {
+					g_modalBtnIdx ^= 2;
+					focusRenameModalButton(g_modalBtnIdx, true);
+				}
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			if (btn == D2RL::Input::ControllerButton::A) {
+				if (ev->kind == D2RL::Input::InputEventKind::Down) {
+					if (g_modalBtnIdx == 0) {
+						cycleRenamePreset();
+					} else if (g_modalBtnIdx == 1) {
+						commitRenameFromModal();
+					} else if (g_modalBtnIdx == 2) {
+						if (g_renamePageIndex >= 0) setCustomName(g_renamePageIndex, "");
+						closeRenameModal();
+					} else {
+						closeRenameModal();
+					}
+				}
+				return D2RL::Input::InputEventResult::Consume;
+			}
+			// Swallow other controller buttons while RenameModal is open so stash behind it is never triggered
 			return D2RL::Input::InputEventResult::Consume;
 		}
 		return D2RL::Input::InputEventResult::Native;
@@ -2036,16 +2143,7 @@ D2RL::Overlay::FrameResult __cdecl onOverlayFrameListener(const D2RL::PluginCont
 
 	if (g_modalOpen && g_modalFocusPresetsFrames > 0 && g_controllerMode && g_widgets) {
 		--g_modalFocusPresetsFrames;
-		D2RL::Widgets::WidgetHandle modalH = D2RL::Widgets::InvalidHandle;
-		if (g_widgets->findPanel(g_ctx, kModalFullName, &modalH) == D2RL::Widgets::Result::Success) {
-			D2RL::Widgets::WidgetHandle presetsH = D2RL::Widgets::InvalidHandle;
-			if (g_widgets->findWidget(g_ctx, modalH, "PresetsBtn", &presetsH) == D2RL::Widgets::Result::Success) {
-				if (g_widgets->clearFocus) g_widgets->clearFocus(g_ctx);
-				g_widgets->focusWidget(g_ctx, presetsH);
-				g_widgets->releaseHandle(g_ctx, presetsH);
-			}
-			g_widgets->releaseHandle(g_ctx, modalH);
-		}
+		focusRenameModalButton(g_modalBtnIdx, g_modalFocusPresetsFrames == 0);
 	}
 
 	if (g_stashOpen && g_onSharedStash && g_controllerMode) {

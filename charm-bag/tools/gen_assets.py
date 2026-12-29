@@ -485,16 +485,39 @@ def main() -> None:
                     "fields": {"rect": {"x": 0, "y": 0, "width": 0, "height": 0}, "fitToParent": True},
                 },
                 {
+                    "type": "ButtonWidget",
+                    "name": "charm-bag/ControllerChatGemBtn",
+                    "fields": {
+                        "rect": {"x": 592, "y": 480, "scale": 0.96},
+                        "filename": "lobby\\final\\chatgem",
+                        "focusIndicatorFilename": "d2rloader/charm-bag/empty_focus",
+                        "normalFrame": 0,
+                        "hoveredFrame": 0,
+                        "pressedFrame": 0,
+                        "sound": "cursor_menu_select_hd",
+                        "navigation": {"down": {"name": "charm-bag/InventoryGrid"}},
+                    },
+                },
+                {
                     "type": "ImageWidget",
                     "name": "charm-bag/Background",
                     "fields": {
-                        "rect": {"x": 0, "y": 0, "width": 1305, "height": 1409},
+                        "rect": {"x": -22, "y": -22, "width": 1349, "height": 1453},
                         "filename": "d2rloader/charm-bag/charmbag_controller_bg",
                     },
                 },
                 {
                     "type": "ImageWidget",
-                    "name": "charm-bag/ControllerChatGem",
+                    "name": "charm-bag/ControllerChatGemOff",
+                    "fields": {
+                        "rect": {"x": 602, "y": 488, "scale": 0.79},
+                        "filename": "lobby\\final\\chatgem",
+                        "frame": 0,
+                    },
+                },
+                {
+                    "type": "ImageWidget",
+                    "name": "charm-bag/ControllerChatGemOn",
                     "fields": {
                         "rect": {"x": 602, "y": 488, "scale": 0.79},
                         "filename": "lobby\\final\\chatgem",
@@ -509,7 +532,10 @@ def main() -> None:
                         "cellCount": {"x": 10, "y": 4},
                         "cellSize": "$ItemCellSize",
                         "gemSocketFilename": "PANEL\\gemsocket",
-                        "navigation": {"right": {"panelBoundary": True}},
+                        "navigation": {
+                            "up": {"name": "charm-bag/ControllerChatGemBtn"},
+                            "right": {"panelBoundary": True},
+                        },
                     },
                 },
                 {
@@ -559,9 +585,10 @@ def main() -> None:
 
     expected_sprites = {
         "charmbag_interior": ((1034, 1304), 1),
-        "charmbag_controller_bg": ((1305, 1409), 1),
+        "charmbag_controller_bg": ((1349, 1453), 1),
         "button_mold": ((60, 164), 1),
         "charmbag_button": ((200, 68), 4),
+        "empty_focus": ((128, 128), 1),
     }
 
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -574,6 +601,43 @@ def main() -> None:
     write_sprite_pair(ctrl_bg, spr_dir / "charmbag_controller_bg", frame_count=1)
     write_sprite_pair(mold, spr_dir / "button_mold", frame_count=1)
     write_sprite_pair(btn, spr_dir / "charmbag_button", frame_count=4)
+    # Crisp 4x supersampled gothic tarnished antique-gold focus ring for ControllerChatGemBtn
+    import math, random
+    ss = 512
+    ring_ss = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
+    px = ring_ss.load()
+    cx = cy = (ss - 1) / 2.0
+    r_mid = ss / 2.0 - 15.0
+    rng = random.Random(77)
+    # Precompute smooth angular patina/grime variation
+    harmonics = [(rng.uniform(0, math.tau), rng.uniform(0.06, 0.14), k) for k in (3, 7, 13, 23, 37)]
+    for y in range(ss):
+        dy = y - cy
+        for x in range(ss):
+            dx = x - cx
+            dist = math.hypot(dx, dy)
+            d = abs(dist - r_mid)
+            if d > 11.0:
+                continue
+            ang = math.atan2(dy, dx)
+            # Subtle top-left gothic key light + tarnished patina variation
+            light = 0.88 + 0.20 * math.cos(ang + 2.35)
+            grime = 1.0 + sum(amp * math.sin(k * ang + ph) for ph, amp, k in harmonics)
+            if d <= 5.0:
+                # Forged antique gold core (matches outer plaque trim)
+                bevel = 1.0 - 0.18 * (d / 5.0) ** 2
+                v = light * grime * bevel
+                r_c = int(min(255, max(0, 198 * v)))
+                g_c = int(min(255, max(0, 156 * v)))
+                b_c = int(min(255, max(0, 78 * v)))
+                px[x, y] = (r_c, g_c, b_c, 255)
+            else:
+                # Dark oxidized bronze-iron rim for gothic contrast
+                t = (d - 5.0) / 6.0
+                a = int(230 * max(0.0, 1.0 - t))
+                px[x, y] = (28, 21, 12, a)
+    ring_img = ring_ss.resize((128, 128), Image.Resampling.LANCZOS)
+    write_sprite_pair(ring_img, spr_dir / "empty_focus", frame_count=1)
 
     # 6. Pack and verify MPQ v1 archive (entries, SpA1 pairs, JSON layouts, namespaced strings)
     out_mpq = BUILD / "d2rl-charm-bag.mpq"

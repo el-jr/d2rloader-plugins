@@ -32,7 +32,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.5.10",
+	.version     = "2.5.12",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -372,7 +372,15 @@ std::string BuildModalLayoutJson() {
       "type": "ClickCatcherWidget",
       "name": "ModalCatcher",
       "fields": {
-        "rect": { "x": -1600, "y": -900, "width": 3200, "height": 1800 }
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 }
+      }
+    },
+    {
+      "type": "RectangleWidget",
+      "name": "ModalScrim",
+      "fields": {
+        "rect": { "x": -3000, "y": -1400, "width": 6000, "height": 2800 },
+        "color": [0.0, 0.0, 0.0, 0.48]
       }
     },
     {
@@ -1810,6 +1818,14 @@ D2RL::SharedEvents::UiMessageAction __cdecl OnUiMessage(const D2RL::PluginContex
 	if (g_modalWantOpen.load(std::memory_order_acquire) &&
 	    (std::strcmp(ev->target, "CharacterSelect") == 0 ||
 	     std::strcmp(ev->target, "MainMenuHD") == 0)) {
+		// Allow D2R's internal layout-reload / refresh messages through so M&K <-> Gamepad
+		// switching re-initializes the Offline tab and character list cleanly.
+		if (std::strcmp(ev->command, "SelectTab") == 0 ||
+		    std::strcmp(ev->command, "CheckUpdateLinks") == 0 ||
+		    std::strcmp(ev->command, "UpdateCharacterInfo") == 0 ||
+		    std::strcmp(ev->command, "UpdateButtonLegend") == 0) {
+			return D2RL::SharedEvents::UiMessageAction::Continue;
+		}
 		return D2RL::SharedEvents::UiMessageAction::Consume;
 	}
 	if ((g_tzBarFocused.load(std::memory_order_acquire) ||

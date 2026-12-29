@@ -19,7 +19,7 @@ namespace {
 
 constexpr const char* kPluginId      = "charm-bag";
 constexpr const char* kPluginName    = "Charm Bag";
-constexpr const char* kPluginVersion = "1.2.0";
+constexpr const char* kPluginVersion = "1.2.12";
 constexpr uint32_t    kGridWidth     = 10;
 constexpr uint32_t    kGridHeight    = 4;
 
@@ -67,6 +67,7 @@ D2RL::SharedEvents::ListenerHandle        g_uiMsgHandle           = D2RL::Shared
 D2RL::Overlay::CallbackHandle             g_overlayHandle         = D2RL::Overlay::InvalidCallbackHandle;
 D2RL::Overlay::ListenerHandle             g_overlayListenerHandle = D2RL::Overlay::InvalidListenerHandle;
 D2RL::Widgets::WidgetHandle               g_boundGemPanel         = D2RL::Widgets::InvalidHandle;
+D2RL::Widgets::WidgetHandle               g_boundCtrlGemPanel     = D2RL::Widgets::InvalidHandle;
 std::atomic<bool>                         g_gemSyncPending { false };
 std::atomic<bool>                         g_stopping { false };
 uint64_t                                  g_lastGemSyncFrame      = 0;
@@ -489,6 +490,21 @@ void ApplyChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2RL::Widgets
 	}
 }
 
+void ApplyControllerChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2RL::Widgets::WidgetHandle panelH, bool bindEvents) noexcept {
+	if (!ctx || !g_widgets || panelH == D2RL::Widgets::InvalidHandle) return;
+	D2RL::Widgets::WidgetHandle gemBtn = D2RL::Widgets::InvalidHandle;
+	D2RL::Widgets::WidgetHandle gemOn  = D2RL::Widgets::InvalidHandle;
+	(void)g_widgets->findWidget(ctx, panelH, "charm-bag/ControllerChatGemBtn", &gemBtn);
+	(void)g_widgets->findWidget(ctx, panelH, "charm-bag/ControllerChatGemOn", &gemOn);
+	const bool hasEvt = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd);
+	if (gemBtn != D2RL::Widgets::InvalidHandle && bindEvents && hasEvt) {
+		(void)g_widgets->setWidgetEventMessage(ctx, gemBtn, D2RL::Widgets::EventKind::Click, "CharmBag", "ToggleGem");
+	}
+	if (gemOn != D2RL::Widgets::InvalidHandle) {
+		(void)g_widgets->setWidgetVisible(ctx, gemOn, g_chatGemActivated);
+	}
+}
+
 void __cdecl SyncChatGemOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 	g_gemSyncPending.store(false, std::memory_order_release);
 	if (!ctx || !g_widgets || !g_panels || g_stopping.load(std::memory_order_acquire)) return;
@@ -499,14 +515,29 @@ void __cdecl SyncChatGemOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 	                 && info.presentationState == D2RL::Panels::PresentationState::Open;
 	if (!isOpen) {
 		g_boundGemPanel = D2RL::Widgets::InvalidHandle;
-		return;
+	} else {
+		D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findPanel(ctx, "charm-bag/CharmBagPanel", &panelH) == D2RL::Widgets::Result::Success &&
+		    panelH != D2RL::Widgets::InvalidHandle && panelH != g_boundGemPanel) {
+			g_boundGemPanel = panelH;
+			ApplyChatGemVisualsOnUiThread(ctx, panelH, true);
+		}
 	}
 
-	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
-	if (g_widgets->findPanel(ctx, "charm-bag/CharmBagPanel", &panelH) == D2RL::Widgets::Result::Success &&
-	    panelH != D2RL::Widgets::InvalidHandle && panelH != g_boundGemPanel) {
-		g_boundGemPanel = panelH;
-		ApplyChatGemVisualsOnUiThread(ctx, panelH, true);
+	D2RL::Panels::PanelInfo ctrlInfo {};
+	ctrlInfo.structSize = D2RL::Panels::PanelInfoSize;
+	const bool ctrlOpen = (g_controllerPanelHandle != D2RL::Panels::InvalidHandle)
+	                   && g_panels->getPanelInfo(ctx, g_controllerPanelHandle, &ctrlInfo) == D2RL::Panels::Result::Success
+	                   && ctrlInfo.presentationState == D2RL::Panels::PresentationState::Open;
+	if (!ctrlOpen) {
+		g_boundCtrlGemPanel = D2RL::Widgets::InvalidHandle;
+	} else {
+		D2RL::Widgets::WidgetHandle ctrlPanelH = D2RL::Widgets::InvalidHandle;
+		if (g_widgets->findPanel(ctx, "charm-bag/CharmBagControllerPanel", &ctrlPanelH) == D2RL::Widgets::Result::Success &&
+		    ctrlPanelH != D2RL::Widgets::InvalidHandle && ctrlPanelH != g_boundCtrlGemPanel) {
+			g_boundCtrlGemPanel = ctrlPanelH;
+			ApplyControllerChatGemVisualsOnUiThread(ctx, ctrlPanelH, true);
+		}
 	}
 }
 
@@ -766,6 +797,12 @@ auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::SharedEvent
 	    panelH != D2RL::Widgets::InvalidHandle) {
 		g_boundGemPanel = panelH;
 		ApplyChatGemVisualsOnUiThread(ctx, panelH, false);
+	}
+	D2RL::Widgets::WidgetHandle ctrlPanelH = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(ctx, "charm-bag/CharmBagControllerPanel", &ctrlPanelH) == D2RL::Widgets::Result::Success &&
+	    ctrlPanelH != D2RL::Widgets::InvalidHandle) {
+		g_boundCtrlGemPanel = ctrlPanelH;
+		ApplyControllerChatGemVisualsOnUiThread(ctx, ctrlPanelH, false);
 	}
 	ctx->LogInfo(g_chatGemActivated ? "Charm Bag: Gem Activated." : "Charm Bag: Gem Deactivated.");
 	return D2RL::SharedEvents::UiMessageAction::Consume;

@@ -1347,57 +1347,77 @@ def make_charmbag_interior(seed: int = 101) -> Image.Image:
 
 
 def make_charmbag_controller_bg(seed: int = 202) -> Image.Image:
-    """Generates `charmbag_controller_bg` (1305x1409, 1 frame) for Controller UI
-    (grid at x: 163, y: 893, 980x392) using the exact same D2R stone, pouch, and grid shaders."""
-    w, h = 1305, 1409
-    gx, gy = 163, 893
+    """Generates `charmbag_controller_bg` (1349x1453, 1 frame) for Controller UI
+    (rendered at rect {-22, -22} so its outer bevel sits flush with D2R's controller frame;
+    grid at panel-local x: 163, y: 893 -> bg-local x: 185, y: 915, 980x392)."""
+    pad = 22
+    w, h = 1305 + pad * 2, 1409 + pad * 2
+    gx, gy = 163 + pad, 893 + pad
 
-    canvas = make_d2r_fractured_stone(
-        w, h, seed=seed,
-        upper_rgb=(49.0, 49.0, 49.5),
-        lower_rgb=(35.0, 35.0, 36.5),
-        edge_shadow_px=42,
-    )
+    ref_dir = Path(__file__).resolve().parent / "ref_textures"
+    ref_left = ref_dir / "controller_panel_stone_left.jpg"
+    if ref_left.exists():
+        # Build the 1305x1409 base from the real D2R controller inventory stone strip,
+        # mirrored horizontally for the right side so top/bottom bevels & corner filigrees
+        # align with 100% pixel accuracy.
+        l_src = Image.open(ref_left).convert("RGBA")
+        lw = round(l_src.width * (h / l_src.height))
+        l_img = l_src.resize((lw, h), Image.Resampling.LANCZOS)
+        r_img = l_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        rw = lw
 
-    # Sculpted wrought-iron gothic outer border matching D2R's Character Sheet frame
-    mn = fbm_noise_f(w, h, seed + 50, [(24, 0.45), (9, 0.35), (4, 0.20)])
-    fh = Image.new("L", (w, h), 0)
-    fhd = ImageDraw.Draw(fh)
-    fhd.rectangle((0, 0, w - 1, h - 1), outline=185, width=28)
-    fhd.rectangle((28, 28, w - 29, h - 29), outline=80, width=10)
-    fhd.rectangle((38, 38, w - 39, h - 39), outline=160, width=8)
-    fmask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(fmask).rectangle((0, 0, w - 1, h - 1), outline=255, width=46)
-    fh_f = ImageMath.eval("h + (m - 128.0) * 0.16", h=fh.filter(ImageFilter.GaussianBlur(1.5)).convert("F"), m=mn)
-    ar = ImageMath.eval("convert(min(max(62.0 + (m-128.0)*0.18, 20.0), 108.0), 'L')", m=mn)
-    ag = ImageMath.eval("convert(min(max(62.0 + (m-128.0)*0.18, 20.0), 108.0), 'L')", m=mn)
-    ab = ImageMath.eval("convert(min(max(65.0 + (m-128.0)*0.18, 22.0), 112.0), 'L')", m=mn)
-    frame_lit = shade_pbr_25d(
-        height_f=fh_f,
-        albedo_rgb=Image.merge("RGB", (ar, ag, ab)),
-        roughness_f=0.56,
-        metallic_f=0.42,
-        bump_strength=1.05,
-        ao_strength=0.62,
-        spec_intensity=0.28,
-    ).convert("RGBA")
-    frame_lit.putalpha(fmask)
-    canvas = Image.alpha_composite(canvas, frame_lit)
+        canvas = Image.new("RGBA", (w, h), (38, 38, 40, 255))
+        # Fill the center span with mirrored interior stone (skipping the filigree/border columns)
+        mid_strip = l_img.crop((140, 0, lw, h))
+        mid_flip = mid_strip.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        cur_x = lw - 32
+        toggle = False
+        while cur_x < w - rw + 32:
+            tile = mid_flip if toggle else mid_strip
+            canvas.paste(tile, (cur_x, 0))
+            cur_x += tile.width - 24
+            toggle = not toggle
+
+        # Paste left and right strips with a soft horizontal feather on their inner edges
+        def _feather_inner_edge(im: Image.Image, side: str, fade_px: int = 48) -> Image.Image:
+            out = im.copy()
+            iw, ih = out.size
+            mask = Image.new("L", (iw, ih), 255)
+            md = ImageDraw.Draw(mask)
+            for i in range(fade_px):
+                a = int(255 * (i + 1) / (fade_px + 1))
+                x = (iw - 1 - i) if side == "right" else i
+                md.line([(x, 0), (x, ih - 1)], fill=a)
+            out.putalpha(mask)
+            return out
+
+        l_feathered = _feather_inner_edge(l_img, "right", 48)
+        r_feathered = _feather_inner_edge(r_img, "left", 48)
+        canvas.alpha_composite(l_feathered, (0, 0))
+        canvas.alpha_composite(r_feathered, (w - rw, 0))
+    else:
+        canvas = make_d2r_fractured_stone(
+            w, h, seed=seed,
+            upper_rgb=(49.0, 49.0, 49.5),
+            lower_rgb=(35.0, 35.0, 36.5),
+            edge_shadow_px=42,
+        )
 
     # Upper showcase: exact same recessed basalt slot + hammered-gold frame + HD 3-charm leather pouch as Desktop
-    niche_box = (gx - 8, 72, gx + 980 + 8, gy - 32)
+    top_y = 72 + pad
+    niche_box = (gx - 8, top_y, gx + 980 + 8, gy - 32)
     ref_upper = Path(__file__).resolve().parent / "ref_textures" / "hireling_upper_stone.png"
     if ref_upper.exists():
-        upper_img = Image.open(ref_upper).convert("RGBA").resize((996, gy - 104), Image.Resampling.LANCZOS)
+        upper_img = Image.open(ref_upper).convert("RGBA").resize((996, gy - 32 - top_y), Image.Resampling.LANCZOS)
         upper_feathered = apply_edge_feather_alpha(upper_img, feather_px=5)
-        canvas.paste(upper_feathered, (gx - 8, 72), upper_feathered)
+        canvas.paste(upper_feathered, (gx - 8, top_y), upper_feathered)
     else:
         canvas = draw_carved_gothic_niche(canvas, niche_box, seed=seed + 303)
 
     ref_box = Path(__file__).resolve().parent / "ref_textures" / "equip_slot_box.png"
     ref_pouch = Path(__file__).resolve().parent / "ref_textures" / "charm_pouch_hd.png"
-    cx_ctrl = gx + 980 // 2  # 653
-    cy_ctrl = (72 + (gy - 32)) // 2  # 466
+    cx_ctrl = gx + 980 // 2  # 653 + pad
+    cy_ctrl = (top_y + (gy - 32)) // 2  # 466 + pad
     if ref_pouch.exists():
         from PIL import ImageEnhance
         if ref_box.exists():

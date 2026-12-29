@@ -23,7 +23,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.10.10",
+	.version     = "3.10.15",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -955,6 +955,7 @@ int  g_toggleApplyStage        = 0;
 bool g_toggleApplyDesired      = false;
 int  g_toggleApplyTicks        = 0;
 int  g_toggleApplyVisibleTicks = 0;
+int  g_forceCloseSettingsTicks = 0;
 int  g_refocusPlayTicks        = 0;
 
 ULONGLONG   g_lastUiMsgTick = 0;
@@ -2149,7 +2150,9 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 					g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
 					SetSeedBarFocusSlot(ctx, -1);
 					RequestSetAlwaysGenNewMaps(ctx, !g_alwaysGenNewMaps);
-					FocusMainMenuWidget(ctx, "QuickPlayButton");
+					// Do not focus QuickPlayButton synchronously on the same frame as BtnA,
+					// otherwise D2R's native handler activates Play and opens the difficulty selector.
+					// TryApplyAlwaysGenNewMapsToSettingsPanel schedules g_refocusPlayTicks after closing.
 					return;
 				}
 			} else if (slot == 1) {
@@ -2405,6 +2408,7 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 			const int curController = (uiState.flags & D2RL::Panels::UiControllerInput) != 0 ? 1 : 0;
 			if (g_lastIsController != -1 && curController != g_lastIsController) {
 				ClearCachedWidgetHandles();
+				g_controllerActiveInModal = (curController == 1);
 				g_barNeedsSync = true;
 				g_modalNeedsSync = true;
 				g_modeSwitchResyncTicks = 6;
@@ -2434,6 +2438,7 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 			// ApplyAndClose already closes D2RLoaderSettingsPanel; close explicitly just in case.
 			if (g_toggleApplyStage == 2) {
 				DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
+				g_forceCloseSettingsTicks = 6;
 			}
 			g_toggleApplyStage        = 0;
 			g_toggleApplyTicks        = 0;
@@ -2449,6 +2454,21 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 			g_toggleApplyVisibleTicks = 0;
 			RefreshAlwaysGenNewMapsState(ctx);
 			g_barNeedsSync            = true;
+			if (g_lastIsController == 1 && !g_modalOpened) {
+				g_refocusPlayTicks = 10;
+			}
+		}
+	}
+
+	if (g_forceCloseSettingsTicks > 0) {
+		D2RL::Widgets::WidgetHandle sp = D2RL::Widgets::InvalidHandle;
+		const bool spOpen = (g_widgets->findPanel(ctx, "D2RLoaderSettingsPanel", &sp) == D2RL::Widgets::Result::Success &&
+		                     sp != D2RL::Widgets::InvalidHandle && IsSettingsPanelVisible(ctx, sp));
+		if (spOpen) {
+			DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
+			--g_forceCloseSettingsTicks;
+		} else {
+			g_forceCloseSettingsTicks = 0;
 		}
 	}
 
@@ -2615,14 +2635,25 @@ static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::Shar
 	if (ctx == nullptr || event == nullptr || event->target == nullptr || event->command == nullptr) {
 		return D2RL::SharedEvents::UiMessageAction::Continue;
 	}
-	if (g_modalOpenAtomic.load(std::memory_order_acquire) &&
+	const bool suppressMainMenu =
+	    g_modalOpenAtomic.load(std::memory_order_acquire) ||
+	    g_seedBarFocusSlot.load(std::memory_order_acquire) >= 0 ||
+	    GetTickCount64() < g_suppressSettingsUntilMs.load(std::memory_order_acquire);
+	if (suppressMainMenu &&
 	    (std::strcmp(event->target, "CharacterSelect") == 0 ||
 	     std::strcmp(event->target, "MainMenuHD") == 0)) {
+		// Allow D2R's internal layout-reload / refresh messages through so M&K <-> Gamepad
+		// switching re-initializes the Offline tab and character list cleanly.
+		if (std::strcmp(event->command, "SelectTab") == 0 ||
+		    std::strcmp(event->command, "CheckUpdateLinks") == 0 ||
+		    std::strcmp(event->command, "UpdateCharacterInfo") == 0 ||
+		    std::strcmp(event->command, "UpdateButtonLegend") == 0) {
+			return D2RL::SharedEvents::UiMessageAction::Continue;
+		}
 		return D2RL::SharedEvents::UiMessageAction::Consume;
 	}
 	if (!g_allowInternalSettingsOpen.load(std::memory_order_acquire) &&
-	    (g_seedBarFocusSlot.load(std::memory_order_acquire) >= 0 ||
-	     GetTickCount64() < g_suppressSettingsUntilMs.load(std::memory_order_acquire)) &&
+	    suppressMainMenu &&
 	    std::strcmp(event->target, "PanelManager") == 0 &&
 	    std::strcmp(event->command, "OpenPanel") == 0 &&
 	    event->text != nullptr && std::strcmp(event->text, "D2RLoaderSettingsPanel") == 0) {
