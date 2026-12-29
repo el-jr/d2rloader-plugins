@@ -93,6 +93,7 @@ inline std::string PrettifyZoneId(const char* rawId, int* outAct = nullptr) {
 		{ "Act4-RiverOfFlame",      "A4: City of Damned & River" },
 		{ "Act4-ChaosSanctuary",    "A4: Chaos Sanctuary" },
 		// Act 5
+		{ "Act5-BloodyFoothils",    "A5: Bloody Foothills & Frigid" },
 		{ "Act5-BloodyFoothills",   "A5: Bloody Foothills & Frigid" },
 		{ "Act5-FrigidHighlands",   "A5: Bloody Foothills & Frigid" },
 		{ "Act5-ArreatPlateau",     "A5: Arreat Plateau & Acheron" },
@@ -184,6 +185,7 @@ inline int ZoneProgressionRank(const ZoneEntry& z) {
 		{ "Act4-RiverOfFlame",      403 },
 		{ "Act4-ChaosSanctuary",    404 },
 		// Act 5
+		{ "Act5-BloodyFoothils",    501 },
 		{ "Act5-BloodyFoothills",   501 },
 		{ "Act5-FrigidHighlands",   502 },
 		{ "Act5-ArreatPlateau",     503 },
@@ -365,9 +367,19 @@ struct EngineState {
 	int64_t                        rotationAnchorSlot = 0;
 
 	int                            slotDurationMinutes = 30;
-	uint64_t                       jsonSeed = 0;
-	int64_t                        startTimeUtc = 1643241600; // 2022-01-27 00:00:00 UTC
+	int                            breakDurationMinutes = 0;
+	uint64_t                       jsonSeed = 16665365343970128666ULL;
+	int64_t                        startTimeUtc = 1764892800; // 2025-12-05 00:00:00 UTC
 	std::vector<ZoneEntry>         zones;
+
+	// Cached D2R recency-weighted native schedule replay
+	std::mutex                     scheduleMutex;
+	int64_t                        cacheStartTimeUtc = 0;
+	int64_t                        cachePeriodSec = 0;
+	uint64_t                       cacheSeed = 0;
+	size_t                         cacheZoneCount = 0;
+	std::vector<double>            cachedWeights;
+	std::vector<int>               cachedPicks;
 };
 
 inline EngineState g_eng;
@@ -382,6 +394,12 @@ inline int64_t SlotDurationSeconds() noexcept {
 	return static_cast<int64_t>(mins) * 60;
 }
 
+inline int64_t SlotPeriodSeconds() noexcept {
+	int breakMins = g_eng.breakDurationMinutes;
+	if (breakMins < 0 || breakMins > 1440) breakMins = 0;
+	return SlotDurationSeconds() + static_cast<int64_t>(breakMins) * 60;
+}
+
 inline int64_t FloorToSlot(int64_t unixSec) noexcept {
 	int64_t dur = SlotDurationSeconds();
 	if (unixSec >= 0) return (unixSec / dur) * dur;
@@ -392,17 +410,150 @@ inline bool IsCustomMode() noexcept {
 	return g_eng.hasCustomZones.load(std::memory_order_acquire);
 }
 
-// Deterministic SplitMix64-based schedule index over the live zone pool (for native schedule preview)
+// Parse "YYYY-MM-DD HH:MM:SS" as UTC Unix seconds (timezone-independent)
+inline bool ParseUtcDateTime(const char* s, int64_t* outUnix) noexcept {
+	if (!s || !outUnix) return false;
+	int y = 0, m = 0, d = 0, hh = 0, mm = 0, ss = 0;
+	if (std::sscanf(s, "%d-%d-%d %d:%d:%d", &y, &m, &d, &hh, &mm, &ss) != 6) return false;
+	if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 60) {
+		return false;
+	}
+	y -= (m <= 2) ? 1 : 0;
+	const int64_t era = (y >= 0 ? y : y - 399) / 400;
+	const uint64_t yoe = static_cast<uint64_t>(y - era * 400);
+	const uint64_t doy = (153 * static_cast<uint64_t>(m + (m > 2 ? -3 : 9)) + 2) / 5 + static_cast<uint64_t>(d) - 1;
+	const uint64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+	const int64_t days = era * 146097 + static_cast<int64_t>(doe) - 719468;
+	*outUnix = days * 86400LL + static_cast<int64_t>(hh) * 3600LL + static_cast<int64_t>(mm) * 60LL + static_cast<int64_t>(ss);
+	return true;
+}
+
+// D2R offline Terror Zone roll: first 4 bytes (LE uint32) of SHA-1(uint64_le(time ^ seed)) / 2^32
+inline double RollFraction(int64_t timeSec, uint64_t seed) noexcept {
+	const uint64_t x = static_cast<uint64_t>(timeSec) ^ seed;
+	uint8_t block[64] = {};
+	for (int i = 0; i < 8; ++i) {
+		block[i] = static_cast<uint8_t>((x >> (8 * i)) & 0xFFu);
+	}
+	block[8]  = 0x80u;
+	block[63] = 0x40u; // 64-bit big-endian bit length = 64 bits
+
+	uint32_t w[80];
+	for (int i = 0; i < 16; ++i) {
+		w[i] = (static_cast<uint32_t>(block[i * 4]) << 24) |
+		       (static_cast<uint32_t>(block[i * 4 + 1]) << 16) |
+		       (static_cast<uint32_t>(block[i * 4 + 2]) << 8) |
+		       static_cast<uint32_t>(block[i * 4 + 3]);
+	}
+	auto rotl32 = [](uint32_t v, unsigned s) noexcept -> uint32_t {
+		return (v << s) | (v >> (32u - s));
+	};
+	for (int i = 16; i < 80; ++i) {
+		w[i] = rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+	}
+
+	uint32_t a = 0x67452301u;
+	uint32_t b = 0xEFCDAB89u;
+	uint32_t c = 0x98BADCFEu;
+	uint32_t d = 0x10325476u;
+	uint32_t e = 0xC3D2E1F0u;
+
+	for (int i = 0; i < 80; ++i) {
+		uint32_t f = 0, k = 0;
+		if (i < 20) {
+			f = (b & c) | ((~b) & d);
+			k = 0x5A827999u;
+		} else if (i < 40) {
+			f = b ^ c ^ d;
+			k = 0x6ED9EBA1u;
+		} else if (i < 60) {
+			f = (b & c) | (b & d) | (c & d);
+			k = 0x8F1BBCDCu;
+		} else {
+			f = b ^ c ^ d;
+			k = 0xCA62C1D6u;
+		}
+		const uint32_t temp = rotl32(a, 5) + f + e + k + w[i];
+		e = d;
+		d = c;
+		c = rotl32(b, 30);
+		b = a;
+		a = temp;
+	}
+
+	const uint32_t h0 = 0x67452301u + a;
+	// First 4 digest bytes are h0 in big-endian; D2R reads them as little-endian uint32
+	const uint32_t le32 = ((h0 & 0x000000FFu) << 24) |
+	                      ((h0 & 0x0000FF00u) << 8) |
+	                      ((h0 & 0x00FF0000u) >> 8) |
+	                      ((h0 & 0xFF000000u) >> 24);
+	return static_cast<double>(le32) / 4294967296.0;
+}
+
+// Exact D2R offline Terror Zone schedule algorithm (recency-weighted replay from start_time_utc)
 inline int ComputeZoneIndexForSlot(int64_t slotUnixTime) noexcept {
 	const int n = static_cast<int>(g_eng.zones.size());
 	if (n <= 0) return -1;
-	int64_t slotIdx = (slotUnixTime - g_eng.startTimeUtc) / SlotDurationSeconds();
-	uint64_t x = static_cast<uint64_t>(slotIdx) ^ (g_eng.jsonSeed ? g_eng.jsonSeed : 0xE738E437A55B9812ULL);
-	x = (x + 0x9E3779B97F4A7C15ULL);
-	x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
-	x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
-	x = x ^ (x >> 31);
-	return static_cast<int>(x % static_cast<uint64_t>(n));
+	if (n == 1) return 0;
+
+	const int64_t startTs   = g_eng.startTimeUtc;
+	const int64_t zoneSec   = SlotDurationSeconds();
+	const int64_t periodSec = SlotPeriodSeconds();
+	if (periodSec <= 0) return -1;
+
+	const int64_t delta = slotUnixTime - startTs;
+	if (delta < 0) return -1;
+	const int64_t slot = delta / periodSec;
+	if (g_eng.breakDurationMinutes > 0 && (delta - slot * periodSec) >= zoneSec) {
+		return -1; // inside break window
+	}
+	// Guard against absurd system clock dates (e.g. > 100 years past start)
+	if (slot > 2000000) return -1;
+
+	const uint64_t seed = g_eng.jsonSeed ? g_eng.jsonSeed : 16665365343970128666ULL;
+	std::lock_guard<std::mutex> lk(g_eng.scheduleMutex);
+
+	if (g_eng.cacheStartTimeUtc != startTs ||
+	    g_eng.cachePeriodSec    != periodSec ||
+	    g_eng.cacheSeed         != seed ||
+	    g_eng.cacheZoneCount    != static_cast<size_t>(n) ||
+	    g_eng.cachedWeights.size() != static_cast<size_t>(n)) {
+		const double initW = 1.0 / static_cast<double>(n - 1);
+		g_eng.cachedWeights.assign(static_cast<size_t>(n), initW);
+		const double preRoll = RollFraction(startTs - periodSec, seed);
+		int preIdx = static_cast<int>(preRoll * static_cast<double>(n));
+		if (preIdx < 0) preIdx = 0;
+		if (preIdx >= n) preIdx = n - 1;
+		g_eng.cachedWeights[static_cast<size_t>(preIdx)] = 0.0;
+		g_eng.cachedPicks.clear();
+		g_eng.cacheStartTimeUtc = startTs;
+		g_eng.cachePeriodSec    = periodSec;
+		g_eng.cacheSeed         = seed;
+		g_eng.cacheZoneCount    = static_cast<size_t>(n);
+	}
+
+	while (static_cast<int64_t>(g_eng.cachedPicks.size()) <= slot) {
+		const int64_t s = static_cast<int64_t>(g_eng.cachedPicks.size());
+		const double r = RollFraction(startTs + periodSec * s, seed);
+		double cum = 0.0;
+		int pick = n - 1;
+		double share = 0.0;
+		for (int i = 0; i < n; ++i) {
+			cum += g_eng.cachedWeights[static_cast<size_t>(i)];
+			if (r < cum) {
+				pick = i;
+				share = g_eng.cachedWeights[static_cast<size_t>(i)] / static_cast<double>(n - 1);
+				break;
+			}
+		}
+		for (int i = 0; i < n; ++i) {
+			g_eng.cachedWeights[static_cast<size_t>(i)] += share;
+		}
+		g_eng.cachedWeights[static_cast<size_t>(pick)] = 0.0;
+		g_eng.cachedPicks.push_back(pick);
+	}
+
+	return g_eng.cachedPicks[static_cast<size_t>(slot)];
 }
 
 inline void ResetActiveGameState() noexcept {
@@ -666,6 +817,25 @@ inline void ReadDesecratedZonesJson() {
 			if (dur >= 1 && dur <= 1440) {
 				g_eng.slotDurationMinutes = static_cast<int>(dur);
 			}
+			int64_t brk = findNum("\"break_duration_minutes\"");
+			if (brk >= 0 && brk <= 1440) {
+				g_eng.breakDurationMinutes = static_cast<int>(brk);
+			}
+			size_t stp = buf.find("\"start_time_utc\"");
+			if (stp != std::string::npos) {
+				stp = buf.find(':', stp);
+				if (stp != std::string::npos) {
+					size_t q1 = buf.find('"', stp + 1);
+					size_t q2 = (q1 != std::string::npos) ? buf.find('"', q1 + 1) : std::string::npos;
+					if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
+						std::string tsStr = buf.substr(q1 + 1, q2 - q1 - 1);
+						int64_t parsedStart = 0;
+						if (ParseUtcDateTime(tsStr.c_str(), &parsedStart)) {
+							g_eng.startTimeUtc = parsedStart;
+						}
+					}
+				}
+			}
 			size_t sp = buf.find("\"seed\"");
 			if (sp != std::string::npos) {
 				sp = buf.find(':', sp);
@@ -675,10 +845,14 @@ inline void ReadDesecratedZonesJson() {
 					g_eng.jsonSeed = strtoull(buf.c_str() + sp, nullptr, 10);
 				}
 			}
-			char msg[256];
+			char msg[320];
 			std::snprintf(msg, sizeof(msg),
-				"TZ Manager: parsed desecratedzones.json (%u bytes) -> zone_duration_minutes=%d, seed=%llu",
-				bytesRead, g_eng.slotDurationMinutes, static_cast<unsigned long long>(g_eng.jsonSeed));
+				"TZ Manager: parsed desecratedzones.json (%u bytes) -> start=%lld, dur=%dm, break=%dm, seed=%llu",
+				bytesRead,
+				static_cast<long long>(g_eng.startTimeUtc),
+				g_eng.slotDurationMinutes,
+				g_eng.breakDurationMinutes,
+				static_cast<unsigned long long>(g_eng.jsonSeed));
 			D2RL::LogInfo(g_eng.ctx, msg);
 		}
 	}
@@ -805,21 +979,21 @@ inline void Shutdown(const D2RL::PluginContext* ctx) noexcept {
 	g_eng.resources = nullptr;
 }
 
-// Fallback default zone list if live config isn't ready yet on Character Select
+// Fallback default zone list in exact retail D2R 3.x desecratedzones.json file order
 inline void EnsureFallbackZones() {
 	if (!g_eng.zones.empty()) return;
 	static constexpr const char* kDefaults[] = {
-		"Act1-BloodMoor", "Act1-ColdPlains", "Act1-BurialGrounds", "Act1-Tristram",
-		"Act1-DarkWood", "Act1-Tower", "Act1-Monastery", "Act1-Jail",
-		"Act1-Catacombs", "Act1-MooMooFarm",
+		"Act1-BurialGrounds", "Act1-Catacombs", "Act1-ColdPlains", "Act1-DarkWood",
+		"Act1-BloodMoor", "Act1-Jail", "Act1-MooMooFarm", "Act1-Tristram",
+		"Act1-Tower", "Act1-Monastery",
 		"Act2-Sewers", "Act2-RockyWaste", "Act2-DryHills", "Act2-FarOasis",
-		"Act2-LostCity", "Act2-ArcaneSanctuary", "Act2-TalRashasTombs",
+		"Act2-LostCity", "Act2-TalRashas", "Act2-ArcaneSanctuary",
 		"Act3-SpiderForest", "Act3-GreatMarsh", "Act3-FlayerJungle",
-		"Act3-KurastBazaar", "Act3-Travincal", "Act3-DuranceOfHate",
-		"Act4-OuterSteppes", "Act4-CityOfTheDamned", "Act4-ChaosSanctuary",
-		"Act5-BloodyFoothills", "Act5-ArreatPlateau", "Act5-CrystallinePassage",
-		"Act5-GlacialTrail", "Act5-NihlathaksTemple", "Act5-FrozenTundra",
-		"Act5-AncientsWay", "Act5-WorldstoneKeep"
+		"Act3-Kurast", "Act3-Travincal", "Act3-DuranceOfHate",
+		"Act4_OuterSteppes", "Act4-RiverOfFlame", "Act4-ChaosSanctuary",
+		"Act5-BloodyFoothils", "Act5-ArreatPlateau", "Act5-CrystallinePassage",
+		"Act5-Halls", "Act5-GlacialTrail", "Act5-AncientsWay",
+		"Act5-FrozenTundra", "Act5-WorldstoneKeep"
 	};
 	for (int i = 0; i < static_cast<int>(sizeof(kDefaults) / sizeof(kDefaults[0])); ++i) {
 		ZoneEntry e{};

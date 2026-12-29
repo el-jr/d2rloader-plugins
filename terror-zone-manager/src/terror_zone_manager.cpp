@@ -32,7 +32,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.5.14",
+	.version     = "2.5.15",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
