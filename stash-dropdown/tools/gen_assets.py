@@ -224,30 +224,83 @@ def build_advanced_stats_dropdown(target_w: int = 460, target_h: int = 634) -> t
     int_stone = synthesize_from_patches(int_patches, target_w - 40, target_h - 62 - bot_h + 4, seed=42421, step_frac=0.42)
     out.paste(int_stone, (20, 60))
 
-    # 3. Header bar (top 62px): real left/right carved gothic scrolls + seamless clean header stone middle
+    # 3. Header bar (top 62px): real left/right carved gothic scrolls + seamlessly blended header stone middle
     hdr_h = 62
     hdr_side_w = 68
     out.paste(cleaned_ref.crop((0, 0, hdr_side_w, hdr_h)), (0, 0))
     out.paste(cleaned_ref.crop((rw - hdr_side_w, 0, rw, hdr_h)), (target_w - hdr_side_w, 0))
 
+    # Build a full-height (y=0..62) seamless header middle from the clean stone flanking the original title
+    # preserving vertical shading & horizontal carved molding lines (never flip vertically!).
     hdr_mid_w = target_w - hdr_side_w * 2
-    hdr_patches = [
-        ref.crop((68, 12, 114, 56)),
-        ref.crop((404, 12, 450, 56)),
-    ]
-    hdr_stone = synthesize_from_patches(hdr_patches, hdr_mid_w + 16, 46, seed=9012, step_frac=0.45)
-    hdr_mask = make_feathered_mask(hdr_mid_w + 16, 46, feather=8)
-    out.paste(hdr_stone, (hdr_side_w - 8, 11), hdr_mask)
+    strip_l = cleaned_ref.crop((68, 0, 114, hdr_h))
+    strip_r = cleaned_ref.crop((404, 0, 450, hdr_h))
+    strip_l_flip = strip_l.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    strip_r_flip = strip_r.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    hdr_tiles = [strip_l, strip_r, strip_l_flip, strip_r_flip]
+    tile_w = strip_l.width  # 46px
+    overlap = 20
+    step = tile_w - overlap
 
-    # Top iron border strip (y=0..12) and bottom header gold-rule divider strip (y=55..62) from real ref
-    top_bar_tile = cleaned_ref.crop((120, 0, 398, 12))
-    bot_hdr_tile = cleaned_ref.crop((120, 55, 398, hdr_h))
-    x = hdr_side_w - 4
-    while x < target_w - hdr_side_w + 4:
-        cw = min(top_bar_tile.width, (target_w - hdr_side_w + 4) - x)
-        out.paste(top_bar_tile.crop((0, 0, cw, 12)), (x, 0))
-        out.paste(bot_hdr_tile.crop((0, 0, cw, hdr_h - 55)), (x, 55))
-        x += cw
+    # Synthesize seamless horizontal strip (hdr_mid_w + 36 wide) with cosine cross-fade
+    synth_w = hdr_mid_w + 36
+    acc_r = [0.0] * (synth_w * hdr_h)
+    acc_g = [0.0] * (synth_w * hdr_h)
+    acc_b = [0.0] * (synth_w * hdr_h)
+    acc_w = [0.0] * (synth_w * hdr_h)
+
+    t_idx = 0
+    for tx in range(-overlap // 2, synth_w, step):
+        tile = hdr_tiles[t_idx % len(hdr_tiles)]
+        t_idx += 1
+        tpx = tile.load()
+        for lx in range(tile_w):
+            gx = tx + lx
+            if gx < 0 or gx >= synth_w:
+                continue
+            wx = 1.0
+            if lx < overlap:
+                wx = 0.5 - 0.5 * math.cos(math.pi * lx / overlap)
+            elif lx >= tile_w - overlap:
+                wx = 0.5 - 0.5 * math.cos(math.pi * (tile_w - 1 - lx) / overlap)
+            if wx <= 0.0:
+                continue
+            for y in range(hdr_h):
+                r, g, b = tpx[lx, y]
+                idx = y * synth_w + gx
+                acc_r[idx] += r * wx
+                acc_g[idx] += g * wx
+                acc_b[idx] += b * wx
+                acc_w[idx] += wx
+
+    hdr_stone = Image.new("RGB", (synth_w, hdr_h))
+    hpx = hdr_stone.load()
+    for y in range(hdr_h):
+        for x in range(synth_w):
+            idx = y * synth_w + x
+            w_val = acc_w[idx]
+            if w_val > 1e-6:
+                hpx[x, y] = (
+                    min(255, max(0, int(acc_r[idx] / w_val + 0.5))),
+                    min(255, max(0, int(acc_g[idx] / w_val + 0.5))),
+                    min(255, max(0, int(acc_b[idx] / w_val + 0.5))),
+                )
+
+    # Wide horizontal cosine feather (18px) so the middle blends invisibly into both carved corner scrolls
+    hdr_mask = Image.new("L", (synth_w, hdr_h), 255)
+    mpx = hdr_mask.load()
+    fx_feather = 18
+    for x in range(synth_w):
+        wx = 1.0
+        if x < fx_feather:
+            wx = 0.5 - 0.5 * math.cos(math.pi * x / fx_feather)
+        elif x >= synth_w - fx_feather:
+            wx = 0.5 - 0.5 * math.cos(math.pi * (synth_w - 1 - x) / fx_feather)
+        val = int(255 * wx)
+        for y in range(hdr_h):
+            mpx[x, y] = val
+
+    out.paste(hdr_stone, (hdr_side_w - 18, 0), hdr_mask)
 
     # 4. Left outer border (x=0..22, y=62..target_h-bot_h) tiled vertically from real ref
     left_w = 22

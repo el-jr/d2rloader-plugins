@@ -24,7 +24,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "stash-dropdown",
 	.name        = "Stash Dropdown",
-	.version     = "1.3.7",
+	.version     = "1.3.10",
 	.author      = "Juni",
 	.description = "Scrollable gothic dropdown menu and right-click tab renaming for D2RLoader shared stash pages.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -284,14 +284,14 @@ std::string buildDropdownLayoutJson(bool controller) {
           "type": "TextBoxWidget",
           "name": "DropHeader",
           "fields": {
-            "rect": { "x": 68, "y": 10, "width": 324, "height": 48 },
+            "rect": { "x": 68, "y": 12, "width": 324, "height": 44 },
             "text": "SHARED STASH",
             "fontType": "16pt",
             "style": {
               "fontFace": "Exocet",
               "alignment": { "h": "center", "v": "center" },
               "fontColor": "$FontColorGoldYellow",
-              "pointSize": 30,
+              "pointSize": 25,
               "dropShadow": "$DefaultDropShadow"
             }
           }
@@ -466,7 +466,7 @@ static constexpr char kRenameModalLayoutJson[] = R"json({
           "type": "TextBoxWidget",
           "name": "ModalTitle",
           "fields": {
-            "rect": { "x": 60, "y": 21, "width": 700, "height": 60 },
+            "rect": { "x": 60, "y": 29, "width": 700, "height": 60 },
             "text": "RENAME SHARED TAB",
             "fontType": "16pt",
             "style": {
@@ -941,9 +941,19 @@ void restoreControllerLegend() {
 void syncCtrlHintPanel() {
 	if (!g_panels || !g_widgets || g_ctrlHintPanelHandle == D2RL::Panels::InvalidHandle) return;
 	const bool wantOpen = g_stashOpen && g_onSharedStash && g_controllerMode && !g_modalOpen;
+
+	bool actuallyOpen = g_ctrlHintOpen;
+	if (g_panels->getPanelInfo) {
+		D2RL::Panels::PanelInfo pi {};
+		pi.structSize = D2RL::Panels::PanelInfoSize;
+		if (g_panels->getPanelInfo(g_ctx, g_ctrlHintPanelHandle, &pi) == D2RL::Panels::Result::Success) {
+			actuallyOpen = (pi.presentationState == D2RL::Panels::PresentationState::Open);
+		}
+	}
+
 	if (!wantOpen) {
 		restoreControllerLegend();
-		if (g_ctrlHintOpen) {
+		if (actuallyOpen || g_ctrlHintOpen) {
 			g_ctrlHintOpen = false;
 			if (g_panels->closePanel) {
 				g_panels->closePanel(g_ctx, g_ctrlHintPanelHandle);
@@ -951,7 +961,7 @@ void syncCtrlHintPanel() {
 		}
 		return;
 	}
-	if (!g_ctrlHintOpen) {
+	if (!actuallyOpen) {
 		g_ctrlHintOpen = true;
 		g_panels->openPanel(g_ctx, g_ctrlHintPanelHandle);
 	}
@@ -2402,13 +2412,14 @@ extern "C" __declspec(dllexport) bool D2RLoaderLoadPlugin(const D2RL::PluginCont
 		g_overlay->registerFrameCallback(g_ctx, &cr, &g_overlayCallback);
 	}
 
-	logInfo("Stash Dropdown v1.2.9-test loaded successfully (KB+M + Controller input/layouts, 2px red trigger debug border ON).");
+	logInfo((std::string("Stash Dropdown v") + kPluginInfo.version + " loaded successfully (KB+M + Controller input/layouts).").c_str());
 	return true;
 }
 
 extern "C" __declspec(dllexport) void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context) noexcept {
 	if (!context) return;
 
+	restoreControllerLegend();
 	if (g_overlay && D2RL::HasOverlayServiceField(g_overlay, D2RL::OverlayServiceUnregisterListenerFieldEnd) &&
 	    g_overlay->unregisterListener && g_overlayListener != D2RL::Overlay::InvalidListenerHandle) {
 		g_overlay->unregisterListener(context, g_overlayListener);
@@ -2437,6 +2448,7 @@ extern "C" __declspec(dllexport) void D2RLoaderUnloadPlugin(const D2RL::PluginCo
 
 	g_dropdownOpen = false;
 	g_modalOpen    = false;
+	g_ctrlHintOpen = false;
 	g_jumpTargetPage.store(-1, std::memory_order_release);
 	g_resHandles.clear();
 	g_ctx = nullptr;

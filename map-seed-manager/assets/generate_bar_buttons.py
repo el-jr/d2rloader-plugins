@@ -17,17 +17,16 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 HEADER_PATH = os.path.abspath(os.path.join(OUT_DIR, "..", "src", "embedded_bar_buttons.h"))
-SHOT_PATH = os.environ.get("D2R_FRAME_SHOT", "")
-SCRATCH_DIR = os.environ.get("D2R_SCRATCH_DIR", OUT_DIR)
+UI_LIB_DIR = os.environ.get("D2R_UI_REF_LIBRARY", os.path.abspath(os.path.join(OUT_DIR, "..", "..", "ui_ref_library")))
+COG_SHEET_PATH = os.path.join(UI_LIB_DIR, "extracted_native", "frontend", "hd", "final", "frontend_d2rloader_cog.png")
+SCRATCH_DIR = os.environ.get("D2R_SCRATCH_DIR", os.path.abspath(os.path.join(OUT_DIR, "..", "build")))
 
 REROLL_ICON_SRC = os.path.join(OUT_DIR, "almond_reroll_src.jpg")
 SEED_ICON_SRC   = os.path.join(OUT_DIR, "ripped_map_src.jpg")
 
-# Exact native Game Settings gear button box in the 1500x843 screenshot (34x33 -> ~86x86 in 4K)
-GEAR_BOX = (574, 787, 608, 820)
-
-HD_W, HD_H = 86, 86
-LE_W, LE_H = 43, 43
+# Exact 1:1 D2RLoader Settings button sprite dimensions (frontend_d2rloader_cog.sprite: 92x88 HD, 46x44 lowend)
+HD_W, HD_H = 92, 88
+LE_W, LE_H = 46, 44
 
 
 def clamp(v, lo=0, hi=255):
@@ -72,31 +71,38 @@ def make_value_noise(w, h, seed, grid_step):
     return out
 
 
-def build_button_base(shot_img, target_w, target_h, fill_top, fill_bot, rim_desat, seed):
+def build_button_base(cog_sheet, target_w, target_h, fill_top, fill_bot, rim_desat, seed, state="normal"):
     """
-    Start from the authentic D2R gold-bezeled Gear button frame, keep its exact outer
-    gold rim + dark inner groove, and paint a rich weathered D2R enamel/stone cavity.
+    Start from D2RLoader's authentic 92x88 sharp-cornered gold/iron Settings button frame,
+    keep its exact 1:1 outer rim + dark inner groove, and paint a rich weathered D2R enamel cavity.
     """
-    crop = shot_img.crop(GEAR_BOX).convert("RGBA")
-    frame = crop.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    FW, FH = 92, 88
+    # D2RLoader cog sheet frames: 0=normal, 1=pressed, 2=hovered, 3=disabled (crisp iron)
+    if state == "disabled" or rim_desat < 1.0:
+        fidx = 3
+    else:
+        fidx = {"normal": 0, "hovered": 2, "pressed": 1}[state]
 
-    if rim_desat < 1.0:
-        # Gently desaturate & slightly dim the gold rim for the washed-out unsaved state
-        rgb = frame.convert("RGB")
-        rgb = ImageEnhance.Color(rgb).enhance(rim_desat)
-        rgb = ImageEnhance.Brightness(rgb).enhance(0.84)
+    frame = cog_sheet.crop((fidx * FW, 0, (fidx + 1) * FW, FH)).convert("RGBA")
+    if rim_desat < 1.0 and state in ("hovered", "pressed"):
+        mult = 1.18 if state == "hovered" else 0.80
+        rgb = ImageEnhance.Brightness(frame.convert("RGB")).enhance(mult)
         frame = Image.merge("RGBA", (*rgb.split(), frame.split()[3]))
 
-    rng = random.Random(seed)
+    if (target_w, target_h) != (FW, FH):
+        frame = frame.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
     n_coarse = make_value_noise(target_w, target_h, seed=seed + 13, grid_step=max(2, target_w // 10))
     n_fine = make_value_noise(target_w, target_h, seed=seed + 37, grid_step=max(2, target_w // 24))
 
-    # Keep outer authentic gold rim (~11.5% on each side -> ~10px on 86x86)
-    pad = max(4, int(round(target_w * 0.118)))
-    inner_l, inner_r = pad, target_w - pad
-    inner_t, inner_b = pad, target_h - pad
+    # Exact inner cavity of frontend_d2rloader_cog (92x88): x=11..80, y=12..75
+    inner_l = int(round(11 * target_w / FW))
+    inner_r = target_w - int(round(11 * target_w / FW))
+    inner_t = int(round(12 * target_h / FH))
+    inner_b = target_h - int(round(12 * target_h / FH))
     inner_w = max(1, inner_r - inner_l)
     inner_h = max(1, inner_b - inner_t)
+    state_mul = {"normal": 1.0, "hovered": 1.22, "pressed": 0.78, "disabled": 0.58}[state]
 
     px = frame.load()
     for y in range(inner_t, inner_b):
@@ -124,10 +130,10 @@ def build_button_base(shot_img, target_w, target_h, fill_top, fill_bot, rim_desa
             elif edge_min == 2 and (d_top == 2 or d_left == 2):
                 bevel = 1.16  # subtle top-left inner catch-light
 
-            grain = n_coarse[y][x] * 10.0 + n_fine[y][x] * 5.5 + rng.gauss(0.0, 2.2)
-            r = clamp(base[0] * dome * bevel + grain)
-            g = clamp(base[1] * dome * bevel + grain)
-            b = clamp(base[2] * dome * bevel + grain)
+            grain = n_coarse[y][x] * 10.0 + n_fine[y][x] * 5.5
+            r = clamp((base[0] * dome * bevel + grain) * state_mul)
+            g = clamp((base[1] * dome * bevel + grain) * state_mul)
+            b = clamp((base[2] * dome * bevel + grain) * state_mul)
             px[x, y] = (r, g, b, 255)
 
     return frame
@@ -515,32 +521,21 @@ def extract_icon_from_black(src_path, target_w, target_h, fill_ratio, desat, bri
     return Image.alpha_composite(layer, icon_canvas)
 
 
-def make_sprite_strip(shot_img, frame_w, frame_h, cfg):
-    base = build_button_base(
-        shot_img,
-        frame_w,
-        frame_h,
-        cfg["fill_top"],
-        cfg["fill_bot"],
-        cfg["rim_desat"],
-        cfg["seed"],
-    )
-
+def make_sprite_strip(cog_sheet, frame_w, frame_h, cfg):
     states = ["normal", "hovered", "pressed", "disabled"]
     strip = Image.new("RGBA", (frame_w * len(states), frame_h), (0, 0, 0, 0))
 
     for i, st in enumerate(states):
-        frame = base.copy()
-        if st == "hovered":
-            frame = ImageEnhance.Brightness(frame).enhance(1.22)
-        elif st == "pressed":
-            frame = ImageEnhance.Brightness(frame).enhance(0.76)
-        elif st == "disabled":
-            rgb = frame.convert("RGB")
-            rgb = ImageEnhance.Color(rgb).enhance(0.25)
-            rgb = ImageEnhance.Brightness(rgb).enhance(0.62)
-            frame = Image.merge("RGBA", (*rgb.split(), frame.split()[3]))
-
+        frame = build_button_base(
+            cog_sheet,
+            frame_w,
+            frame_h,
+            cfg["fill_top"],
+            cfg["fill_bot"],
+            cfg["rim_desat"],
+            cfg["seed"],
+            state=st,
+        )
         icon = extract_icon_from_black(
             cfg["icon_src"],
             frame_w,
@@ -599,7 +594,7 @@ def emit_cpp_header(arrays, path):
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(SCRATCH_DIR, exist_ok=True)
-    shot = Image.open(SHOT_PATH).convert("RGBA")
+    cog_sheet = Image.open(COG_SHEET_PATH).convert("RGBA")
 
     configs = [
         {
@@ -666,8 +661,8 @@ def main():
     hd_normal_frames = {}
 
     for cfg in configs:
-        hd_strip = make_sprite_strip(shot, HD_W, HD_H, cfg)
-        le_strip = make_sprite_strip(shot, LE_W, LE_H, cfg)
+        hd_strip = make_sprite_strip(cog_sheet, HD_W, HD_H, cfg)
+        le_strip = make_sprite_strip(cog_sheet, LE_W, LE_H, cfg)
 
         hd_bytes = write_d2r_sprite(os.path.join(OUT_DIR, f"{cfg['name']}.sprite"), hd_strip, 4)
         le_bytes = write_d2r_sprite(os.path.join(OUT_DIR, f"{cfg['name']}.lowend.sprite"), le_strip, 4)
@@ -680,36 +675,15 @@ def main():
 
     emit_cpp_header(cpp_arrays, HEADER_PATH)
 
-    # Build a crisp in-context mockup over the user's screenshot (Saved on top, Unsaved on bottom)
-    # In the 1500x843 screenshot: 1px = 2.56 4K units.
-    # Our buttons at 4K:
-    #   Reroll: x = -297.. -211 (screen x = (1920-297)/2.56 = 634), y = -144 (screen y = (2160-144)/2.562 = 787)
-    #   Seeds:  x = -193.. -107 (screen x = (1920-193)/2.56 = 675), y = -144 (screen y = 787)
-    btn_px = 34  # 86 / 2.56 = 33.6
-    reroll_sm = hd_normal_frames["reroll_btn"].resize((btn_px, btn_px), Image.Resampling.LANCZOS)
-    saved_sm = hd_normal_frames["seeds_saved_btn"].resize((btn_px, btn_px), Image.Resampling.LANCZOS)
-    unsaved_sm = hd_normal_frames["seeds_unsaved_btn"].resize((btn_px, btn_px), Image.Resampling.LANCZOS)
-
-    base_crop = shot.crop((470, 725, 1030, 840))
-    # Coordinates relative to (470, 725)
-    rx, ry = 634 - 470, 787 - 725
-    mx, my = 675 - 470, 787 - 725
-
-    mock_saved = base_crop.copy()
-    mock_saved.paste(reroll_sm, (rx, ry), reroll_sm)
-    mock_saved.paste(saved_sm, (mx, my), saved_sm)
-
-    mock_unsaved = base_crop.copy()
-    mock_unsaved.paste(reroll_sm, (rx, ry), reroll_sm)
-    mock_unsaved.paste(unsaved_sm, (mx, my), unsaved_sm)
-
-    # Stack 2x zoomed for crystal-clear inspection
-    w2, h2 = base_crop.width, base_crop.height
-    preview = Image.new("RGBA", (w2, h2 * 2 + 8), (15, 15, 15, 255))
-    preview.paste(mock_saved, (0, 0))
-    preview.paste(mock_unsaved, (0, h2 + 8))
-    preview.save(os.path.join(SCRATCH_DIR, "bar_buttons_mockup.png"))
-    print("Generated bar button sprites, C++ header, and in-context mockup!")
+    # Side-by-side preview with D2RLoader Settings cog for 1:1 visual parity check
+    cog_norm = cog_sheet.crop((0, 0, HD_W, HD_H))
+    row = [cog_norm, hd_normal_frames["reroll_btn"], hd_normal_frames["reroll_off_btn"], hd_normal_frames["seeds_saved_btn"], hd_normal_frames["seeds_unsaved_btn"]]
+    gap = 12
+    prev = Image.new("RGBA", (len(row) * HD_W + (len(row) + 1) * gap, HD_H + 2 * gap), (18, 16, 15, 255))
+    for i, img in enumerate(row):
+        prev.paste(img, (gap + i * (HD_W + gap), gap), img)
+    prev.save(os.path.join(SCRATCH_DIR, "bar_buttons_preview.png"))
+    print("Generated 92x88 bar button sprites, C++ header, and side-by-side preview!")
 
 
 if __name__ == "__main__":

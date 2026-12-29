@@ -18,7 +18,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "walk-only-left-click",
 	.name        = "Walk Only Left Click",
-	.version     = "1.1.1",
+	.version     = "1.1.2",
 	.author      = "Juni",
 	.description = "Turns Throw (left click) into Walk/Interact Only: ignores monsters and corpses, keeps portals, shrines, objects, ground items, and NPCs.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -78,7 +78,7 @@ using GetSkillIdFn         = uint32_t(__fastcall*)(const void* skill, const char
 const D2RL::PluginContext*          g_ctx          = nullptr;
 const D2RL::MutationService*        g_mutations    = nullptr;
 D2RL::Mutations::TransactionHandle  g_tx           = D2RL::Mutations::InvalidTransactionHandle;
-HandleLeftClickFn                   g_origClick    = nullptr;
+std::atomic<HandleLeftClickFn>      g_origClick    { nullptr };
 
 uint8_t*             g_d2rBase          = nullptr;
 GetUnitTypeFn        g_getUnitType      = nullptr;
@@ -239,9 +239,18 @@ static void __fastcall HookedHandleLeftClick(void* ctx) noexcept {
 		}
 	}
 
-	if (g_origClick != nullptr) {
-		g_origClick(ctx);
+	if (const HandleLeftClickFn orig = g_origClick.load(std::memory_order_acquire); orig != nullptr) {
+		orig(ctx);
 	}
+}
+
+static void RevertCommittedTransaction(const D2RL::PluginContext* context) noexcept {
+	if (g_mutations == nullptr || g_tx == D2RL::Mutations::InvalidTransactionHandle) return;
+	if (D2RL::HasMutationServiceField(g_mutations, D2RL::MutationServiceRevertTransactionFieldEnd) &&
+	    g_mutations->revertTransaction != nullptr) {
+		g_mutations->revertTransaction(context, g_tx);
+	}
+	g_tx = D2RL::Mutations::InvalidTransactionHandle;
 }
 
 } // namespace
@@ -255,7 +264,7 @@ D2RL_PLUGIN_EXPORT bool D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	LoadConfig();
 
 	if (!g_enabled.load(std::memory_order_relaxed)) {
-		Logf("Walk Only Left Click 1.1.1 disabled by config.");
+		Logf("Walk Only Left Click %s disabled by config.", kPluginInfo.version);
 		return true;
 	}
 
@@ -314,13 +323,13 @@ D2RL_PLUGIN_EXPORT bool D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	if (g_mutations->getInlineHookOriginal(context, g_tx, op, &origPtr) != D2RL::Mutations::Result::Success ||
 	    origPtr == nullptr) {
 		Logf("getInlineHookOriginal failed.");
-		g_mutations->cancelTransaction(context, g_tx);
-		g_tx = D2RL::Mutations::InvalidTransactionHandle;
+		RevertCommittedTransaction(context);
 		return false;
 	}
-	g_origClick = reinterpret_cast<HandleLeftClickFn>(origPtr);
+	g_origClick.store(reinterpret_cast<HandleLeftClickFn>(origPtr), std::memory_order_release);
 
-	Logf("Walk Only Left Click 1.1.1 loaded (D2R 3.4.95041, trigger_skill_id=%u, ignore_players=%s, debug_log=%s).",
+	Logf("Walk Only Left Click %s loaded (D2R 3.4.95041, trigger_skill_id=%u, ignore_players=%s, debug_log=%s).",
+	     kPluginInfo.version,
 	     g_triggerSkillId.load(std::memory_order_relaxed),
 	     g_ignorePlayers.load(std::memory_order_relaxed) ? "true" : "false",
 	     g_debugLog.load(std::memory_order_relaxed) ? "true" : "false");
@@ -328,11 +337,8 @@ D2RL_PLUGIN_EXPORT bool D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 }
 
 D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context) noexcept {
-	if (g_mutations != nullptr && g_tx != D2RL::Mutations::InvalidTransactionHandle) {
-		g_mutations->cancelTransaction(context, g_tx);
-		g_tx = D2RL::Mutations::InvalidTransactionHandle;
-	}
-	g_origClick = nullptr;
+	RevertCommittedTransaction(context);
+	g_origClick.store(nullptr, std::memory_order_release);
 	g_mutations = nullptr;
 	g_ctx       = nullptr;
 }

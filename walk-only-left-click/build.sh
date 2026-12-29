@@ -38,9 +38,6 @@ mkdir -p "$ROOT/build"
 echo "Built $ROOT/build/d2rl-walk-only-left-click.dll"
 
 if [[ -n "$D2R_PLUGINS" ]]; then
-  # Remove temporary probe if still installed
-  rm -f "$D2R_PLUGINS/d2rl-walk-probe.dll"
-
   # Atomic replace (new inode) so Proton never crashes on exit
   cp "$ROOT/build/d2rl-walk-only-left-click.dll" "$D2R_PLUGINS/d2rl-walk-only-left-click.dll.new"
   mv -f "$D2R_PLUGINS/d2rl-walk-only-left-click.dll.new" "$D2R_PLUGINS/d2rl-walk-only-left-click.dll"

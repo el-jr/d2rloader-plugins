@@ -644,13 +644,157 @@ def _render_tz_button_frame(size: int, desynced: bool, state: str, seed: int) ->
     return frame.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def _load_d2rloader_cog_sheet() -> Image.Image:
+    """Load the exact 1:1 D2RLoader Settings button sprite (368x88 = 4 frames of 92x88)."""
+    ui_lib = Path(os.environ.get("D2R_UI_REF_LIBRARY", str(Path(__file__).resolve().parent.parent.parent / "ui_ref_library")))
+    cog_path = ui_lib / "extracted_native" / "frontend" / "hd" / "final" / "frontend_d2rloader_cog.png"
+    return Image.open(cog_path).convert("RGBA")
+
+
+def _render_tz_button_on_cog_frame(cog_sheet: Image.Image, desynced: bool, state: str, seed: int) -> Image.Image:
+    """Render a 92x88 TZ button using D2RLoader's exact 92x88 sharp gold/iron border."""
+    FW, FH = 92, 88
+    # D2RLoader cog frame mapping: 0=normal, 1=pressed, 2=hovered, 3=disabled
+    frame_idx = {"normal": 0, "hovered": 2, "pressed": 1, "disabled": 3}[state]
+    base = cog_sheet.crop((frame_idx * FW, 0, (frame_idx + 1) * FW, FH)).copy()
+
+    # Exact inner cavity inside D2RLoader's 92x88 frame: x=11..80 (70px), y=12..75 (64px)
+    cx0, cy0, cx1, cy1 = 11, 12, 81, 76
+    cw, ch = cx1 - cx0, cy1 - cy0
+
+    S = 4
+    W, H = cw * S, ch * S
+    metal_n = fbm_noise_f(W, H, seed + 11, [(28, 0.45), (11, 0.35), (4, 0.20)])
+    stone_n = fbm_noise_f(W, H, seed + 37, [(44, 0.42), (18, 0.34), (6, 0.24)])
+    vein_n = ridged_noise_f(W, H, seed + 71, [(36, 0.55), (14, 0.45)], sharpness=3.0)
+
+    cav = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    cpx = cav.load()
+    sn_l = clamp_l(stone_n).load()
+    vn_l = clamp_l(vein_n).load()
+
+    if desynced:
+        fill_top = (104, 38, 152)
+        fill_bot = (36, 12, 60)
+        rim_shimmer = (206, 124, 255)
+    else:
+        fill_top = (48, 45, 54)
+        fill_bot = (20, 19, 24)
+        rim_shimmer = (146, 126, 98)
+
+    state_mul = {"normal": 1.0, "hovered": 1.22, "pressed": 0.78, "disabled": 0.56}[state]
+
+    for y in range(H):
+        fy = y / max(1, H - 1)
+        row_base = lerp_rgb(fill_top, fill_bot, fy)
+        for x in range(W):
+            fx = x / max(1, W - 1)
+            rad = math.hypot((fx - 0.5) * 1.62, (fy - 0.44) * 1.62)
+            dome = max(0.52, 1.16 - 0.36 * (rad ** 1.55))
+
+            emin = min(y, H - 1 - y, x, W - 1 - x)
+            bevel = 1.0
+            if emin < 3:
+                bevel = 0.36
+            elif emin < 7:
+                bevel = 0.58 if (y < 7 or x < 7) else 0.74
+            elif emin < 11 and (y < 11 or x < 11):
+                bevel = 1.14
+
+            grain = ((sn_l[x, y] - 128.0) * 0.14) - (vn_l[x, y] * (0.04 if desynced else 0.07))
+            r = clamp((row_base[0] * dome * bevel + grain) * state_mul)
+            g = clamp((row_base[1] * dome * bevel + grain) * state_mul)
+            b = clamp((row_base[2] * dome * bevel + grain) * state_mul)
+
+            if 4 <= emin < 14:
+                sh_t = (14 - emin) / 10.0 * (0.38 if desynced else 0.14)
+                if state == "hovered":
+                    sh_t *= 1.35
+                elif state == "disabled":
+                    sh_t *= 0.2
+                r, g, b = lerp_rgb((r, g, b), rim_shimmer, min(0.65, sh_t))
+
+            cpx[x, y] = (r, g, b, 255)
+
+    # Chiseled 3D Beveled Serif "TZ" Glyph centered inside the 70x64 cavity
+    y_shift = S if state == "pressed" else 0
+    kmult = {"normal": 1.0, "hovered": 1.22, "pressed": 0.80, "disabled": 0.62}[state]
+    font = find_serif_font(int(40 * S))
+    glyph_mask = Image.new("L", (W, H), 0)
+    gmd = ImageDraw.Draw(glyph_mask)
+    bbox = gmd.textbbox((0, 0), "TZ", font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    tx = (W - tw) // 2 - bbox[0]
+    ty = (H - th) // 2 - bbox[1] - S + y_shift
+    gmd.text((tx, ty), "TZ", fill=255, font=font)
+
+    aura_r = (3.6 if desynced else 2.0) * S
+    aura_mask = glyph_mask.filter(ImageFilter.GaussianBlur(radius=aura_r))
+    aura_col = (196, 108, 255) if desynced else (196, 158, 92)
+    aura_str = (0.72 if state == "hovered" else 0.50) if desynced else (0.38 if state == "hovered" else 0.16)
+    if state == "disabled":
+        aura_str *= 0.15
+    aura_layer = Image.new("RGBA", (W, H), (*aura_col, 255))
+    aura_layer.putalpha(aura_mask.point(lambda a: clamp(a * aura_str)))
+
+    sh_mask = ImageChops.offset(glyph_mask, int(2.2 * S), int(3.0 * S)).filter(ImageFilter.GaussianBlur(radius=1.8 * S))
+    sh_layer = Image.new("RGBA", (W, H), (6, 4, 8, 255))
+    sh_layer.putalpha(sh_mask.point(lambda a: clamp(a * 0.84)))
+
+    g_h1 = glyph_mask.filter(ImageFilter.GaussianBlur(radius=1.6 * S)).convert("F")
+    g_h2 = glyph_mask.filter(ImageFilter.GaussianBlur(radius=3.8 * S)).convert("F")
+    g_hf = ImageMath.eval("h1 * 0.58 + h2 * 0.42 + (m - 128.0) * 0.08", h1=g_h1, h2=g_h2, m=metal_n)
+
+    if desynced:
+        g_top = (252, 242, 255)
+        g_bot = (192, 158, 232)
+    else:
+        g_top = (250, 232, 188)
+        g_bot = (182, 146, 86)
+
+    g_albedo = Image.new("RGB", (W, H), g_top)
+    gd_a = ImageDraw.Draw(g_albedo)
+    for y in range(max(0, ty - 4), min(H, ty + th + 8)):
+        t = max(0.0, min(1.0, (y - ty) / max(1.0, float(th))))
+        gd_a.line([(0, y), (W - 1, y)], fill=lerp_rgb(g_top, g_bot, t))
+
+    glyph_lit = shade_pbr_25d(
+        height_f=g_hf,
+        albedo_rgb=g_albedo,
+        roughness_f=0.28,
+        metallic_f=0.65 if not desynced else 0.42,
+        bump_strength=1.75,
+        ao_strength=0.45,
+        ambient=(0.36, 0.35, 0.36),
+        key_dir=(-0.50, -0.72, 0.50),
+        key_color=(1.22 * kmult, 1.15 * kmult, 1.04 * kmult),
+        spec_intensity=0.82 if state == "hovered" else 0.64,
+    ).convert("RGBA")
+    glyph_lit.putalpha(glyph_mask)
+
+    cav = Image.alpha_composite(cav, aura_layer)
+    cav = Image.alpha_composite(cav, sh_layer)
+    cav = Image.alpha_composite(cav, glyph_lit)
+
+    if state == "disabled":
+        rgb = cav.convert("RGB")
+        rgb = ImageEnhance.Color(rgb).enhance(0.22)
+        rgb = ImageEnhance.Brightness(rgb).enhance(0.76)
+        cav = Image.merge("RGBA", (*rgb.split(), cav.split()[3]))
+
+    cav_1x = cav.resize((cw, ch), Image.Resampling.LANCZOS)
+    base.paste(cav_1x, (cx0, cy0))
+    return base
+
+
 def make_tz_button_strip(desynced: bool, seed: int = 500) -> Image.Image:
-    """Generates `tz-btn-synced` or `tz-btn-desynced` (344x86 = 4 frames of 86x86)."""
+    """Generates `tz-btn-synced` or `tz-btn-desynced` (368x88 = 4 frames of 92x88 matching D2RLoader Settings)."""
+    cog_sheet = _load_d2rloader_cog_sheet()
     states = ["normal", "hovered", "pressed", "disabled"]
-    strip = Image.new("RGBA", (86 * 4, 86), (0, 0, 0, 0))
+    strip = Image.new("RGBA", (92 * 4, 88), (0, 0, 0, 0))
     for i, st in enumerate(states):
-        frame = _render_tz_button_frame(86, desynced=desynced, state=st, seed=seed + (200 if desynced else 0))
-        strip.paste(frame, (i * 86, 0))
+        frame = _render_tz_button_on_cog_frame(cog_sheet, desynced=desynced, state=st, seed=seed + (200 if desynced else 0))
+        strip.paste(frame, (i * 92, 0))
     return strip
 
 

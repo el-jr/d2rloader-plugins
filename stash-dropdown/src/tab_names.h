@@ -287,7 +287,7 @@ inline std::vector<std::string> defaultPresets() {
 		"Boots",
 		"Shields",
 		"Weapons",
-		"Runewords",
+		"RWs",
 		"Bases",
 		"White",
 		"Socketed",

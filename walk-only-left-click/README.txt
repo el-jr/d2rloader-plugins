@@ -1,4 +1,4 @@
-Walk Only Left Click (D2RLoader Plugin v1.1.1)
+Walk Only Left Click (D2RLoader Plugin v1.1.2)
 ================================================
 
 Turns Throw (skill ID 2) on left click into a Walk/Interact Only action:
@@ -9,7 +9,7 @@ Turns Throw (skill ID 2) on left click into a Walk/Interact Only action:
 
 Compatibility
 -------------
-- Requires D2RLoader with PluginSDK v0.5.0+ and D2R 3.4.95041 (build 95041).
+- Requires D2RLoader with PluginSDK v0.6.0+ and D2R 3.4.95041 (build 95041).
 - Client-side only (no game files or data tables modified, safe in multiplayer
   with no desync).
 - Fails safely if D2R is updated (checks expected bytes before hooking).

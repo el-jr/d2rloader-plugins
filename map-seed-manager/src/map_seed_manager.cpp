@@ -23,7 +23,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.10.15",
+	.version     = "3.10.17",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -47,14 +47,14 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
   "fields": {
     "priority": 8200,
     "anchor": { "x": 0.5, "y": 1.0 },
-    "rect": { "x": -297, "y": -144, "width": 190, "height": 86 }
+    "rect": { "x": -305, "y": -142, "width": 198, "height": 88 }
   },
   "children": [
     {
       "type": "ButtonWidget",
       "name": "RerollBtnOn",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/map-seed-manager/reroll-btn",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -67,7 +67,7 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
       "type": "ButtonWidget",
       "name": "RerollBtnOff",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/map-seed-manager/reroll-off-btn",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -80,7 +80,7 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
       "type": "ButtonWidget",
       "name": "ManageBtnSaved",
       "fields": {
-        "rect": { "x": 104, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 106, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/map-seed-manager/seeds-saved-btn",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -93,7 +93,7 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
       "type": "ButtonWidget",
       "name": "ManageBtnUnsaved",
       "fields": {
-        "rect": { "x": 104, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 106, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/map-seed-manager/seeds-unsaved-btn",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -106,28 +106,28 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
       "type": "Widget",
       "name": "RerollFocusRing",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "visible": false
       },
       "children": [
-        { "type": "RectangleWidget", "name": "RerollRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "RerollRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "RerollRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "RerollRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+        { "type": "RectangleWidget", "name": "RerollRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingB", "fields": { "rect": { "x": -3, "y": 88, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingR", "fields": { "rect": { "x": 92, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } }
       ]
     },
     {
       "type": "Widget",
       "name": "SeedsFocusRing",
       "fields": {
-        "rect": { "x": 104, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 106, "y": 0, "width": 92, "height": 88 },
         "visible": false
       },
       "children": [
-        { "type": "RectangleWidget", "name": "SeedsRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "SeedsRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "SeedsRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "SeedsRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+        { "type": "RectangleWidget", "name": "SeedsRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingB", "fields": { "rect": { "x": -3, "y": 88, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingR", "fields": { "rect": { "x": 92, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } }
       ]
     }
   ]
@@ -904,7 +904,7 @@ static constexpr const char* kSeedNamePresets[] = {
 	"Fast Meph",
 	"Fast Andy",
 	"Fast Andy + Meph",
-	"Fast Tist",
+	"Fast Trist",
 	"Fast Countess",
 	"Fast Pindle / Eldritch",
 	"Fast Ancient Tunnels",
@@ -925,8 +925,8 @@ std::atomic<bool> g_modalOpenAtomic { false };
 std::atomic<bool> g_titleDirty { false };
 std::atomic<bool> g_resetHandles { false };
 std::atomic<bool> g_rescanSavesPending { false };
-uint64_t          g_lastSyncFrame = 0;
-uint64_t          g_postExitRescanFrame = 0;
+std::atomic<uint64_t> g_lastSyncFrame { 0 };
+uint64_t              g_postExitRescanFrame = 0;
 
 bool g_modalOpened   = false;
 bool g_barShown      = false;
@@ -945,13 +945,13 @@ static constexpr const char* kKeepMapsDisabledTooltip =
 	"Disabled - To enable turn off keep maps per difficulty setting";
 int  g_lastShownRerollOn     = -1;
 int  g_lastShownSeedsSaved   = -1;
-bool g_syncToggleFromLoader  = false;
+std::atomic<bool> g_syncToggleFromLoader { false };
 
 // Frame-driven state machine for toggling D2RLoader's AlwaysGenerateNewMapsToggle.
 // IMPORTANT: D2RLoaderSettingsPanel must be visibly open AND populated from d2rloader.toml
 // before ApplyAndClose is ever dispatched, otherwise unopened/uninitialized widgets would
 // overwrite unrelated settings in d2rloader.toml with defaults (false / slider minimums).
-int  g_toggleApplyStage        = 0;
+std::atomic<int> g_toggleApplyStage { 0 };
 bool g_toggleApplyDesired      = false;
 int  g_toggleApplyTicks        = 0;
 int  g_toggleApplyVisibleTicks = 0;
@@ -1141,7 +1141,7 @@ static void RequestSetAlwaysGenNewMaps(const D2RL::PluginContext* ctx, bool desi
 	// so D2RLoader's OnOpen populates all widgets from d2rloader.toml before ApplyAndClose.
 	if (!TryApplyAlwaysGenNewMapsToSettingsPanel(ctx, desired)) {
 		g_toggleApplyDesired      = desired;
-		g_toggleApplyStage        = 2;
+		g_toggleApplyStage.store(2, std::memory_order_release);
 		g_toggleApplyTicks        = 0;
 		g_toggleApplyVisibleTicks = 0;
 		g_allowInternalSettingsOpen.store(true, std::memory_order_release);
@@ -1328,14 +1328,14 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	if (g_keepMapsPerDifficulty) {
 		if (g_lastShownRerollOn != 0) {
 			SetRect(ctx, g_barWidget, "RerollBtnOn",  -9999, -9999, 0, 0);
-			SetRect(ctx, g_barWidget, "RerollBtnOff", 0, 0, 86, 86);
+			SetRect(ctx, g_barWidget, "RerollBtnOff", 0, 0, 92, 88);
 			SetVisible(ctx, g_barWidget, "RerollBtnOn", false);
 			SetVisible(ctx, g_barWidget, "RerollBtnOff", true);
 			g_lastShownRerollOn = 0;
 		}
 		if (g_lastShownSeedsSaved != 0) {
 			SetRect(ctx, g_barWidget, "ManageBtnSaved",   -9999, -9999, 0, 0);
-			SetRect(ctx, g_barWidget, "ManageBtnUnsaved", 104, 0, 86, 86);
+			SetRect(ctx, g_barWidget, "ManageBtnUnsaved", 106, 0, 92, 88);
 			SetVisible(ctx, g_barWidget, "ManageBtnSaved", false);
 			SetVisible(ctx, g_barWidget, "ManageBtnUnsaved", true);
 			g_lastShownSeedsSaved = 0;
@@ -1351,8 +1351,8 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	// Move the inactive button off-screen in addition to hiding it because hidden D2R ButtonWidgets still intercept hover/tooltips.
 	const int rerollOnInt = g_alwaysGenNewMaps ? 1 : 0;
 	if (g_lastShownRerollOn != rerollOnInt) {
-		SetRect(ctx, g_barWidget, "RerollBtnOn",  g_alwaysGenNewMaps ? 0 : -9999, g_alwaysGenNewMaps ? 0 : -9999, g_alwaysGenNewMaps ? 86 : 0, g_alwaysGenNewMaps ? 86 : 0);
-		SetRect(ctx, g_barWidget, "RerollBtnOff", g_alwaysGenNewMaps ? -9999 : 0, g_alwaysGenNewMaps ? -9999 : 0, g_alwaysGenNewMaps ? 0 : 86, g_alwaysGenNewMaps ? 0 : 86);
+		SetRect(ctx, g_barWidget, "RerollBtnOn",  g_alwaysGenNewMaps ? 0 : -9999, g_alwaysGenNewMaps ? 0 : -9999, g_alwaysGenNewMaps ? 92 : 0, g_alwaysGenNewMaps ? 88 : 0);
+		SetRect(ctx, g_barWidget, "RerollBtnOff", g_alwaysGenNewMaps ? -9999 : 0, g_alwaysGenNewMaps ? -9999 : 0, g_alwaysGenNewMaps ? 0 : 92, g_alwaysGenNewMaps ? 0 : 88);
 		SetVisible(ctx, g_barWidget, "RerollBtnOn", g_alwaysGenNewMaps);
 		SetVisible(ctx, g_barWidget, "RerollBtnOff", !g_alwaysGenNewMaps);
 		g_lastShownRerollOn = rerollOnInt;
@@ -1364,76 +1364,11 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	SetTooltip(ctx, g_barWidget, "RerollBtnOn", rerollTip);
 	SetTooltip(ctx, g_barWidget, "RerollBtnOff", rerollTip);
 
-	if (g_presetPickerOpen) {
-		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
-		if (g_presetPage >= totalPresetPages) g_presetPage = totalPresetPages - 1;
-		if (g_presetPage < 0) g_presetPage = 0;
-		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
-		if (g_presetRow >= rowsOnPresetPage) g_presetRow = rowsOnPresetPage - 1;
-		if (g_presetRow < 0) g_presetRow = 0;
-
-		char hdr[128] {};
-		std::snprintf(hdr, sizeof(hdr), "Select Preset Name (%d/%d)  -  A: Apply  |  B: Back",
-			g_presetPage + 1, totalPresetPages);
-		SetLabel(ctx, g_modalWidget, "CurrentInfo", hdr);
-		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
-		SetVisible(ctx, g_modalWidget, "SaveFavBtn", false);
-		SetVisible(ctx, g_modalWidget, "TabToggleBtn", false);
-
-		char pBuf[64] {};
-		std::snprintf(pBuf, sizeof(pBuf), "Presets %d / %d", g_presetPage + 1, totalPresetPages);
-		SetLabel(ctx, g_modalWidget, "PageLabel", pBuf);
-
-		for (int r = 0; r < kRowsPerPage; ++r) {
-			char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
-			std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
-			std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
-			std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
-			std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
-			std::snprintf(useName, sizeof(useName), "Row%dUse", r);
-			std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
-			std::snprintf(delName, sizeof(delName), "Row%dDel", r);
-
-			const int idx = g_presetPage * kRowsPerPage + r;
-			const bool hasItem = (idx < kSeedNamePresetCount);
-			SetVisible(ctx, g_modalWidget, lblName, hasItem);
-			SetVisible(ctx, g_modalWidget, seedName, false);
-			SetVisible(ctx, g_modalWidget, gemOffName, hasItem);
-			SetVisible(ctx, g_modalWidget, gemOnName, false);
-			SetVisible(ctx, g_modalWidget, useName, hasItem);
-			SetVisible(ctx, g_modalWidget, editName, false);
-			SetVisible(ctx, g_modalWidget, delName, false);
-			char timeName[16] {};
-			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
-			SetVisible(ctx, g_modalWidget, timeName, false);
-			if (hasItem) {
-				SetLabel(ctx, g_modalWidget, lblName, kSeedNamePresets[idx]);
-			}
-		}
-
-		const int rowY = 307 + g_presetRow * 82;
-		SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_presetRow * 82, 1614, 70);
-		SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
-		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", rowsOnPresetPage > 0);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", rowsOnPresetPage > 0);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",   true);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",   true);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",   false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",  false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
-		return;
-	}
-
-	SetVisible(ctx, g_modalWidget, "SaveFavBtn", true);
-	SetVisible(ctx, g_modalWidget, "TabToggleBtn", true);
-
 	const auto* ch = CurrentChar();
 	if (ch == nullptr) {
 		if (g_lastShownSeedsSaved != 0) {
 			SetRect(ctx, g_barWidget, "ManageBtnSaved",   -9999, -9999, 0, 0);
-			SetRect(ctx, g_barWidget, "ManageBtnUnsaved", 104, 0, 86, 86);
+			SetRect(ctx, g_barWidget, "ManageBtnUnsaved", 106, 0, 92, 88);
 			SetVisible(ctx, g_barWidget, "ManageBtnSaved", false);
 			SetVisible(ctx, g_barWidget, "ManageBtnUnsaved", true);
 			g_lastShownSeedsSaved = 0;
@@ -1450,8 +1385,8 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	const bool isSaved = (!g_alwaysGenNewMaps && fav != nullptr);
 	const int savedInt = isSaved ? 1 : 0;
 	if (g_lastShownSeedsSaved != savedInt) {
-		SetRect(ctx, g_barWidget, "ManageBtnSaved",   isSaved ? 104 : -9999, isSaved ? 0 : -9999, isSaved ? 86 : 0, isSaved ? 86 : 0);
-		SetRect(ctx, g_barWidget, "ManageBtnUnsaved", isSaved ? -9999 : 104, isSaved ? -9999 : 0, isSaved ? 0 : 86, isSaved ? 0 : 86);
+		SetRect(ctx, g_barWidget, "ManageBtnSaved",   isSaved ? 106 : -9999, isSaved ? 0 : -9999, isSaved ? 92 : 0, isSaved ? 88 : 0);
+		SetRect(ctx, g_barWidget, "ManageBtnUnsaved", isSaved ? -9999 : 106, isSaved ? -9999 : 0, isSaved ? 0 : 92, isSaved ? 0 : 88);
 		SetVisible(ctx, g_barWidget, "ManageBtnSaved", isSaved);
 		SetVisible(ctx, g_barWidget, "ManageBtnUnsaved", !isSaved);
 		g_lastShownSeedsSaved = savedInt;
@@ -1802,6 +1737,8 @@ static void PerformSaveFavorite(const D2RL::PluginContext* ctx) noexcept {
 	UpdateSeedModalUi(ctx);
 }
 
+static void CloseSeedModal(const D2RL::PluginContext* ctx) noexcept;
+
 static void ApplySeedToCurrentCharacter(const D2RL::PluginContext* ctx, uint32_t targetSeed, const char* label, const std::string& targetDifficulty = {}) noexcept {
 	auto* ch = CurrentChar();
 	if (ch == nullptr || targetSeed == 0) return;
@@ -1839,10 +1776,7 @@ static void ApplySeedToCurrentCharacter(const D2RL::PluginContext* ctx, uint32_t
 		}
 		UpdateSeedBarUi(ctx);
 		if (g_cfgAutoCloseOnUse && g_modalOpened) {
-			g_panels->closePanel(ctx, g_modalHandle);
-			g_modalOpened = false;
-			g_modalNeedsSync = false;
-			g_modalOpenAtomic.store(false, std::memory_order_release);
+			CloseSeedModal(ctx);
 		} else {
 			UpdateSeedModalUi(ctx);
 		}
@@ -1896,71 +1830,6 @@ static void OpenSeedModal(const D2RL::PluginContext* ctx, bool fromController) n
 }
 
 static void PerformQuickSaveCurrentSeed(const D2RL::PluginContext* ctx) noexcept {
-	if (g_presetPickerOpen) {
-		const int totalPresetPages = (kSeedNamePresetCount + kRowsPerPage - 1) / kRowsPerPage;
-		if (g_presetPage >= totalPresetPages) g_presetPage = totalPresetPages - 1;
-		if (g_presetPage < 0) g_presetPage = 0;
-		const int rowsOnPresetPage = (std::min)(kRowsPerPage, kSeedNamePresetCount - g_presetPage * kRowsPerPage);
-		if (g_presetRow >= rowsOnPresetPage) g_presetRow = rowsOnPresetPage - 1;
-		if (g_presetRow < 0) g_presetRow = 0;
-
-		char hdr[128] {};
-		std::snprintf(hdr, sizeof(hdr), "Select Preset Name (%d/%d)  -  A: Apply  |  B: Back",
-			g_presetPage + 1, totalPresetPages);
-		SetLabel(ctx, g_modalWidget, "CurrentInfo", hdr);
-		SetLabel(ctx, g_modalWidget, "TitleDisplay", "Select Preset Name");
-		SetVisible(ctx, g_modalWidget, "SaveFavBtn", false);
-		SetVisible(ctx, g_modalWidget, "TabToggleBtn", false);
-
-		char pBuf[64] {};
-		std::snprintf(pBuf, sizeof(pBuf), "Presets %d / %d", g_presetPage + 1, totalPresetPages);
-		SetLabel(ctx, g_modalWidget, "PageLabel", pBuf);
-
-		for (int r = 0; r < kRowsPerPage; ++r) {
-			char lblName[16] {}, seedName[16] {}, gemOffName[16] {}, gemOnName[16] {}, useName[16] {}, editName[16] {}, delName[16] {};
-			std::snprintf(lblName, sizeof(lblName), "Row%dLabel", r);
-			std::snprintf(seedName, sizeof(seedName), "Row%dSeed", r);
-			std::snprintf(gemOffName, sizeof(gemOffName), "Row%dGemOff", r);
-			std::snprintf(gemOnName, sizeof(gemOnName), "Row%dGemOn", r);
-			std::snprintf(useName, sizeof(useName), "Row%dUse", r);
-			std::snprintf(editName, sizeof(editName), "Row%dEdit", r);
-			std::snprintf(delName, sizeof(delName), "Row%dDel", r);
-
-			const int idx = g_presetPage * kRowsPerPage + r;
-			const bool hasItem = (idx < kSeedNamePresetCount);
-			SetVisible(ctx, g_modalWidget, lblName, hasItem);
-			SetVisible(ctx, g_modalWidget, seedName, false);
-			SetVisible(ctx, g_modalWidget, gemOffName, hasItem);
-			SetVisible(ctx, g_modalWidget, gemOnName, false);
-			SetVisible(ctx, g_modalWidget, useName, hasItem);
-			SetVisible(ctx, g_modalWidget, editName, false);
-			SetVisible(ctx, g_modalWidget, delName, false);
-			char timeName[16] {};
-			std::snprintf(timeName, sizeof(timeName), "Row%dTime", r);
-			SetVisible(ctx, g_modalWidget, timeName, false);
-			if (hasItem) {
-				SetLabel(ctx, g_modalWidget, lblName, kSeedNamePresets[idx]);
-			}
-		}
-
-		const int rowY = 307 + g_presetRow * 82;
-		SetRect(ctx, g_modalWidget, "ControllerRowHighlight", 102, 304 + g_presetRow * 82, 1614, 70);
-		SetRect(ctx, g_modalWidget, "CtrlGlyphRowA", 1126, rowY, 56, 48);
-		SetVisible(ctx, g_modalWidget, "ControllerRowHighlight", rowsOnPresetPage > 0);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowA", rowsOnPresetPage > 0);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowX", false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRowY", false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphLT",   true);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRT",   true);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphRB",   false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphTab",  false);
-		SetVisible(ctx, g_modalWidget, "CtrlGlyphClose", true);
-		return;
-	}
-
-	SetVisible(ctx, g_modalWidget, "SaveFavBtn", true);
-	SetVisible(ctx, g_modalWidget, "TabToggleBtn", true);
-
 	const auto* ch = CurrentChar();
 	if (ch == nullptr || ch->seed == 0) return;
 	const auto* existing = g_lib.FindFavorite(ch->seed);
@@ -2117,7 +1986,7 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 		SetSeedBarFocusSlot(ctx, -1);
 	}
 
-	if (!g_controller.Poll(g_lastSyncFrame) || !g_controller.AnyPressed()) return;
+	if (!g_controller.Poll(g_lastSyncFrame.load(std::memory_order_acquire)) || !g_controller.AnyPressed()) return;
 
 	if (!g_modalOpened) {
 		if (g_keepMapsPerDifficulty) {
@@ -2349,7 +2218,7 @@ static char TranslateVirtualKeyToChar(uint32_t vk) noexcept {
 }
 
 static auto __cdecl OnKeyEvent(const D2RL::PluginContext*, const D2RL::Input::KeyEvent* event, void*) noexcept -> D2RL::Input::KeyEventResult {
-	if (event == nullptr || !g_modalOpenAtomic.load(std::memory_order_acquire)) {
+	if (event == nullptr || g_stopping.load(std::memory_order_acquire) || !g_modalOpenAtomic.load(std::memory_order_acquire)) {
 		return D2RL::Input::KeyEventResult::Continue;
 	}
 
@@ -2424,7 +2293,8 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 	}
 
 	// Complete deferred D2RLoaderSettingsPanel toggle sync after panel is visibly open & populated
-	if (g_toggleApplyStage != 0) {
+	const int toggleStage = g_toggleApplyStage.load(std::memory_order_acquire);
+	if (toggleStage != 0) {
 		++g_toggleApplyTicks;
 		D2RL::Widgets::WidgetHandle sp = D2RL::Widgets::InvalidHandle;
 		const bool spVisible = (g_widgets->findPanel(ctx, "D2RLoaderSettingsPanel", &sp) == D2RL::Widgets::Result::Success &&
@@ -2436,20 +2306,20 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 		const char* mismatchWidget = nullptr;
 		if (g_toggleApplyVisibleTicks >= 2 && TryApplyAlwaysGenNewMapsToSettingsPanel(ctx, g_toggleApplyDesired, &mismatchWidget)) {
 			// ApplyAndClose already closes D2RLoaderSettingsPanel; close explicitly just in case.
-			if (g_toggleApplyStage == 2) {
+			if (toggleStage == 2) {
 				DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
 				g_forceCloseSettingsTicks = 6;
 			}
-			g_toggleApplyStage        = 0;
+			g_toggleApplyStage.store(0, std::memory_order_release);
 			g_toggleApplyTicks        = 0;
 			g_toggleApplyVisibleTicks = 0;
 			g_barNeedsSync            = true;
-		} else if (g_toggleApplyStage == 2 && g_toggleApplyTicks >= 20) {
+		} else if (toggleStage == 2 && g_toggleApplyTicks >= 20) {
 			D2RL::LogWarnF(ctx, "Map Seed Manager: aborted 'Generate new map layouts' sync to protect d2rloader.toml (panel visible=%s, mismatch=%s).",
 				spVisible ? "true" : "false", mismatchWidget ? mismatchWidget : "none");
 			DispatchAction(ctx, "D2RLoaderSettingsPanelMessage", "DiscardAndClose", nullptr);
 			DispatchAction(ctx, "PanelManager", "ClosePanel", "D2RLoaderSettingsPanel");
-			g_toggleApplyStage        = 0;
+			g_toggleApplyStage.store(0, std::memory_order_release);
 			g_toggleApplyTicks        = 0;
 			g_toggleApplyVisibleTicks = 0;
 			RefreshAlwaysGenNewMapsState(ctx);
@@ -2493,9 +2363,9 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 		g_barNeedsSync = true;
 		if (!g_inGame.load(std::memory_order_acquire)) {
 			// Schedule one extra rescan shortly after returning to Character Select in case D2R was still flushing .d2s.
-			g_postExitRescanFrame = g_lastSyncFrame + 25;
+			g_postExitRescanFrame = g_lastSyncFrame.load(std::memory_order_acquire) + 25;
 		}
-	} else if (g_postExitRescanFrame != 0 && g_lastSyncFrame >= g_postExitRescanFrame && !g_inGame.load(std::memory_order_acquire)) {
+	} else if (g_postExitRescanFrame != 0 && g_lastSyncFrame.load(std::memory_order_acquire) >= g_postExitRescanFrame && !g_inGame.load(std::memory_order_acquire)) {
 		g_postExitRescanFrame = 0;
 		RefreshCharacters(true);
 		if (const auto* ch = CurrentChar(); ch != nullptr) {
@@ -2504,8 +2374,7 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 		g_barNeedsSync = true;
 	}
 
-	if (g_syncToggleFromLoader) {
-		g_syncToggleFromLoader = false;
+	if (g_syncToggleFromLoader.exchange(false, std::memory_order_acq_rel)) {
 		RefreshAlwaysGenNewMapsState(ctx);
 		if (g_keepMapsPerDifficulty && g_modalOpened) {
 			CloseSeedModal(ctx);
@@ -2523,6 +2392,9 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 			g_modalOpenAtomic.store(false, std::memory_order_release);
 			g_modalWidget = D2RL::Widgets::InvalidHandle;
 			g_editingSeed = 0;
+			g_controllerActiveInModal = false;
+			g_focusModalOnBind = false;
+			g_presetPickerOpen = false;
 		}
 	}
 
@@ -2590,13 +2462,13 @@ static void __cdecl OnOverlayFrame(const D2RL::PluginContext* ctx, const D2RL::O
 	const bool urgent = g_titleDirty.load(std::memory_order_acquire) ||
 	                    g_resetHandles.load(std::memory_order_acquire) ||
 	                    g_rescanSavesPending.load(std::memory_order_acquire) ||
-	                    (g_toggleApplyStage != 0) ||
-	                    g_syncToggleFromLoader;
+	                    (g_toggleApplyStage.load(std::memory_order_acquire) != 0) ||
+	                    g_syncToggleFromLoader.load(std::memory_order_acquire);
 	const uint64_t pollStep = (!g_inGame.load(std::memory_order_acquire) && g_cfgControllerEnabled && g_controller.IsAvailable()) ? 2 : 5;
-	if ((urgent || f >= g_lastSyncFrame + pollStep) && g_threads != nullptr) {
+	if ((urgent || f >= g_lastSyncFrame.load(std::memory_order_acquire) + pollStep) && g_threads != nullptr) {
 		bool expected = false;
 		if (g_uiSyncPending.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-			g_lastSyncFrame = f;
+			g_lastSyncFrame.store(f, std::memory_order_release);
 			if (g_threads->runOnUiThread(ctx, SyncMainMenuOnUiThread, nullptr) != D2RL::Threads::Result::Success) {
 				g_uiSyncPending.store(false, std::memory_order_release);
 			}
@@ -2632,7 +2504,7 @@ static void __cdecl OnGameplayEvent(const D2RL::PluginContext* ctx, const D2RL::
 }
 
 static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::SharedEvents::UiMessageEvent* event, void*) noexcept -> D2RL::SharedEvents::UiMessageAction {
-	if (ctx == nullptr || event == nullptr || event->target == nullptr || event->command == nullptr) {
+	if (ctx == nullptr || event == nullptr || event->target == nullptr || event->command == nullptr || g_stopping.load(std::memory_order_acquire)) {
 		return D2RL::SharedEvents::UiMessageAction::Continue;
 	}
 	const bool suppressMainMenu =
@@ -2663,14 +2535,14 @@ static auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::Shar
 		if (std::strcmp(event->command, "SetAlwaysGenerateNewMaps") == 0 ||
 		    std::strcmp(event->command, "SetKeepMapsPerDifficulty") == 0 ||
 		    std::strcmp(event->command, "ApplyAndClose") == 0) {
-			g_syncToggleFromLoader = true;
+			g_syncToggleFromLoader.store(true, std::memory_order_release);
 		}
 		return D2RL::SharedEvents::UiMessageAction::Continue;
 	}
 	if (std::strcmp(event->target, "OptionsPanelMessage") == 0) {
 		if (std::strcmp(event->command, "AcceptChanges") == 0 ||
 		    std::strcmp(event->command, "ResetToDefaults") == 0) {
-			g_syncToggleFromLoader = true;
+			g_syncToggleFromLoader.store(true, std::memory_order_release);
 		}
 		return D2RL::SharedEvents::UiMessageAction::Continue;
 	}

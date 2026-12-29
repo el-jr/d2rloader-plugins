@@ -32,7 +32,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.5.12",
+	.version     = "2.5.14",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -310,14 +310,14 @@ std::string BuildBarLayoutJson() {
   "fields": {
     "priority": 8200,
     "anchor": { "x": 0.5, "y": 1.0 },
-    "rect": { "x": -707, "y": -144, "width": 86, "height": 86 }
+    "rect": { "x": -707, "y": -142, "width": 92, "height": 88 }
   },
   "children": [
     {
       "type": "ButtonWidget",
       "name": "TzBtnSynced",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/terror-zone-manager/tz-btn-synced",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -330,7 +330,7 @@ std::string BuildBarLayoutJson() {
       "type": "ButtonWidget",
       "name": "TzBtnDesynced",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "filename": "d2rloader/terror-zone-manager/tz-btn-desynced",
         "normalFrame": 0,
         "hoveredFrame": 1,
@@ -343,14 +343,14 @@ std::string BuildBarLayoutJson() {
       "type": "Widget",
       "name": "TzFocusRing",
       "fields": {
-        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
+        "rect": { "x": 0, "y": 0, "width": 92, "height": 88 },
         "visible": false
       },
       "children": [
-        { "type": "RectangleWidget", "name": "TzRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "TzRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "TzRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
-        { "type": "RectangleWidget", "name": "TzRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+        { "type": "RectangleWidget", "name": "TzRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingB", "fields": { "rect": { "x": -3, "y": 88, "width": 98, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingR", "fields": { "rect": { "x": 92, "y": 0,  "width": 3,  "height": 88 }, "color": [0.96, 0.89, 0.62, 0.98] } }
       ]
     }
   ]
@@ -2076,12 +2076,13 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 		g_input->registerKeyListener(context, &keyReg, &g_keyLsn);
 	}
 
-	D2RL::LogInfo(context, "Terror Zone Manager v2.0.3 loaded.");
+	D2RL::LogInfoF(context, "Terror Zone Manager v%s loaded.", kPluginInfo.version);
 	return true;
 }
 
 D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context) noexcept {
 	g_stopping.store(true, std::memory_order_release);
+	TzEngine::Shutdown(context);
 	if (!context) return;
 
 	if (g_overlay && g_tooltipLsn != D2RL::Overlay::InvalidListenerHandle &&

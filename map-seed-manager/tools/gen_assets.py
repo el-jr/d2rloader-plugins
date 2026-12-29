@@ -16,12 +16,13 @@ using the user's selected native Blizzard assets:
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance
 
 ROOT = Path(__file__).resolve().parent.parent
-UI_LIB = Path("/home/juni/d2r_mod_manager/ui_ref_library")
+UI_LIB = Path(os.environ.get("D2R_UI_REF_LIBRARY", str(ROOT.parent / "ui_ref_library")))
 sys.path.insert(0, str(UI_LIB))
 
 import d2r_ui_kit as kit  # noqa: E402

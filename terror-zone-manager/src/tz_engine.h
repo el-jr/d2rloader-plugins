@@ -358,6 +358,7 @@ struct EngineState {
 	std::atomic<bool>              inGame{false};
 	std::atomic<bool>              hookInstalled{false};
 	std::atomic<bool>              hasCustomZones{false};
+	std::atomic<bool>              stopping{false};
 
 	std::mutex                     selectionMutex;
 	std::vector<std::string>       selectedZoneIds;     // Selection order (#1, #2, ...)
@@ -556,6 +557,12 @@ inline void* LookupZonePointerById(const std::string& zoneId, int64_t unixTime) 
 // NOTE: D2R passes `type` as a uint8_t in r8b (`mov r8b, 1`), so upper bits of r8d may be non-zero!
 // Never skip/early-return origGdz: on 30-min rollovers D2R clears the old TZ before calling this.
 inline void __fastcall WrappedGameDesecrateZone(void* game, void* zone, uint8_t type) noexcept {
+	if (g_eng.stopping.load(std::memory_order_acquire)) {
+		if (g_eng.origGdz) {
+			g_eng.origGdz(game, zone, type);
+		}
+		return;
+	}
 	void* effectiveZone = zone;
 	const bool isSp       = g_eng.isSinglePlayer.load(std::memory_order_acquire);
 	const bool customMode = IsCustomMode();
@@ -768,7 +775,11 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 
 	void* nextFn = nullptr;
 	if (mutations->getFunctionWrapNext(ctx, tx, op, &nextFn) != D2RL::Mutations::Result::Success || !nextFn) {
-		D2RL::LogWarn(ctx, "TZ Manager: getFunctionWrapNext failed.");
+		D2RL::LogWarn(ctx, "TZ Manager: getFunctionWrapNext failed; reverting transaction.");
+		if (D2RL::HasMutationServiceField(mutations, D2RL::MutationServiceRevertTransactionFieldEnd) &&
+		    mutations->revertTransaction) {
+			mutations->revertTransaction(ctx, tx);
+		}
 		return false;
 	}
 
@@ -777,6 +788,21 @@ inline bool InitEngineHooks(const D2RL::PluginContext* ctx,
 	g_eng.hookInstalled.store(true, std::memory_order_release);
 	D2RL::LogInfo(ctx, "TZ Manager: successfully wrapped GameDesecrateZone via MutationService.");
 	return true;
+}
+
+inline void Shutdown(const D2RL::PluginContext* ctx) noexcept {
+	g_eng.stopping.store(true, std::memory_order_release);
+	if (ctx && g_eng.mutations && g_eng.wrapTx != D2RL::Mutations::InvalidTransactionHandle) {
+		if (D2RL::HasMutationServiceField(g_eng.mutations, D2RL::MutationServiceRevertTransactionFieldEnd) &&
+		    g_eng.mutations->revertTransaction) {
+			g_eng.mutations->revertTransaction(ctx, g_eng.wrapTx);
+		}
+		g_eng.wrapTx = D2RL::Mutations::InvalidTransactionHandle;
+	}
+	g_eng.hookInstalled.store(false, std::memory_order_release);
+	g_eng.ctx       = nullptr;
+	g_eng.mutations = nullptr;
+	g_eng.resources = nullptr;
 }
 
 // Fallback default zone list if live config isn't ready yet on Character Select

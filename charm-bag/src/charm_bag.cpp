@@ -19,7 +19,7 @@ namespace {
 
 constexpr const char* kPluginId      = "charm-bag";
 constexpr const char* kPluginName    = "Charm Bag";
-constexpr const char* kPluginVersion = "1.2.12";
+constexpr const char* kPluginVersion = "1.2.14";
 constexpr uint32_t    kGridWidth     = 10;
 constexpr uint32_t    kGridHeight    = 4;
 
@@ -66,8 +66,8 @@ D2RL::ItemInteractions::ListenerHandle    g_itemInteractHandle    = D2RL::ItemIn
 D2RL::SharedEvents::ListenerHandle        g_uiMsgHandle           = D2RL::SharedEvents::InvalidHandle;
 D2RL::Overlay::CallbackHandle             g_overlayHandle         = D2RL::Overlay::InvalidCallbackHandle;
 D2RL::Overlay::ListenerHandle             g_overlayListenerHandle = D2RL::Overlay::InvalidListenerHandle;
-D2RL::Widgets::WidgetHandle               g_boundGemPanel         = D2RL::Widgets::InvalidHandle;
-D2RL::Widgets::WidgetHandle               g_boundCtrlGemPanel     = D2RL::Widgets::InvalidHandle;
+bool                                      g_boundGemOpen          = false;
+bool                                      g_boundCtrlGemOpen      = false;
 std::atomic<bool>                         g_gemSyncPending { false };
 std::atomic<bool>                         g_stopping { false };
 uint64_t                                  g_lastGemSyncFrame      = 0;
@@ -77,7 +77,7 @@ std::chrono::steady_clock::time_point     g_lastGemClick {};
 // Controller Hold-X quick-move & native button-legend hint state (UI thread only)
 constexpr int64_t                         kHoldXDurationMs        = 280;
 constexpr int32_t                         kHoldHintWidthLocal     = 750;
-constexpr int32_t                         kHoldHintGapLocal       = 26;
+constexpr int32_t                         kHoldHintGapLocal       = 18;
 constexpr int32_t                         kLegendShiftRightLocal  = 290;
 bool                                      g_xHoldActive           = false;
 bool                                      g_xHoldFired            = false;
@@ -242,7 +242,7 @@ void __cdecl ExecuteHoldXMoveOnGameThread(const D2RL::PluginContext* ctx, void* 
 	const HoldXGameMove move = *req;
 	delete req;
 
-	if (!ctx || !g_inventory || !g_items || !g_items->executeExistingItemTransaction) return;
+	if (!ctx || g_stopping.load(std::memory_order_acquire) || !g_inventory || !g_items || !g_items->executeExistingItemTransaction) return;
 
 	const D2RL::ItemHandle itemHandle = FindItemHandleByRuntimeId(ctx, move.player, move.srcContainer, move.runtimeId);
 	if (itemHandle == D2RL::InvalidItemHandle) {
@@ -426,7 +426,7 @@ auto __cdecl OnItemInteraction(const D2RL::PluginContext* ctx, const D2RL::ItemI
 }
 
 void __cdecl ToggleOnUiThread(const D2RL::PluginContext* ctx, void* userData) noexcept {
-	if (!g_panels || g_panelHandle == D2RL::Panels::InvalidHandle) return;
+	if (!ctx || g_stopping.load(std::memory_order_acquire) || !g_panels || g_panelHandle == D2RL::Panels::InvalidHandle) return;
 	const auto mode = reinterpret_cast<uintptr_t>(userData);
 	if (mode == 1) {
 		(void)g_panels->openPanel(ctx, g_panelHandle);
@@ -480,6 +480,7 @@ void ApplyChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2RL::Widgets
 		}
 		if (hasRect) (void)g_widgets->setWidgetRect(ctx, gemOff, g_chatGemActivated ? &hiddenRect : &activeRect);
 		(void)g_widgets->setWidgetVisible(ctx, gemOff, !g_chatGemActivated);
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, gemOff);
 	}
 	if (gemOn != D2RL::Widgets::InvalidHandle) {
 		if (bindEvents && hasEvt) {
@@ -487,6 +488,7 @@ void ApplyChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2RL::Widgets
 		}
 		if (hasRect) (void)g_widgets->setWidgetRect(ctx, gemOn, g_chatGemActivated ? &activeRect : &hiddenRect);
 		(void)g_widgets->setWidgetVisible(ctx, gemOn, g_chatGemActivated);
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, gemOn);
 	}
 }
 
@@ -497,11 +499,15 @@ void ApplyControllerChatGemVisualsOnUiThread(const D2RL::PluginContext* ctx, D2R
 	(void)g_widgets->findWidget(ctx, panelH, "charm-bag/ControllerChatGemBtn", &gemBtn);
 	(void)g_widgets->findWidget(ctx, panelH, "charm-bag/ControllerChatGemOn", &gemOn);
 	const bool hasEvt = D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd);
-	if (gemBtn != D2RL::Widgets::InvalidHandle && bindEvents && hasEvt) {
-		(void)g_widgets->setWidgetEventMessage(ctx, gemBtn, D2RL::Widgets::EventKind::Click, "CharmBag", "ToggleGem");
+	if (gemBtn != D2RL::Widgets::InvalidHandle) {
+		if (bindEvents && hasEvt) {
+			(void)g_widgets->setWidgetEventMessage(ctx, gemBtn, D2RL::Widgets::EventKind::Click, "CharmBag", "ToggleGem");
+		}
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, gemBtn);
 	}
 	if (gemOn != D2RL::Widgets::InvalidHandle) {
 		(void)g_widgets->setWidgetVisible(ctx, gemOn, g_chatGemActivated);
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, gemOn);
 	}
 }
 
@@ -514,13 +520,14 @@ void __cdecl SyncChatGemOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 	const bool isOpen = g_panels->getPanelInfo(ctx, g_panelHandle, &info) == D2RL::Panels::Result::Success
 	                 && info.presentationState == D2RL::Panels::PresentationState::Open;
 	if (!isOpen) {
-		g_boundGemPanel = D2RL::Widgets::InvalidHandle;
-	} else {
+		g_boundGemOpen = false;
+	} else if (!g_boundGemOpen) {
 		D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
 		if (g_widgets->findPanel(ctx, "charm-bag/CharmBagPanel", &panelH) == D2RL::Widgets::Result::Success &&
-		    panelH != D2RL::Widgets::InvalidHandle && panelH != g_boundGemPanel) {
-			g_boundGemPanel = panelH;
+		    panelH != D2RL::Widgets::InvalidHandle) {
+			g_boundGemOpen = true;
 			ApplyChatGemVisualsOnUiThread(ctx, panelH, true);
+			if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, panelH);
 		}
 	}
 
@@ -530,13 +537,14 @@ void __cdecl SyncChatGemOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 	                   && g_panels->getPanelInfo(ctx, g_controllerPanelHandle, &ctrlInfo) == D2RL::Panels::Result::Success
 	                   && ctrlInfo.presentationState == D2RL::Panels::PresentationState::Open;
 	if (!ctrlOpen) {
-		g_boundCtrlGemPanel = D2RL::Widgets::InvalidHandle;
-	} else {
+		g_boundCtrlGemOpen = false;
+	} else if (!g_boundCtrlGemOpen) {
 		D2RL::Widgets::WidgetHandle ctrlPanelH = D2RL::Widgets::InvalidHandle;
 		if (g_widgets->findPanel(ctx, "charm-bag/CharmBagControllerPanel", &ctrlPanelH) == D2RL::Widgets::Result::Success &&
-		    ctrlPanelH != D2RL::Widgets::InvalidHandle && ctrlPanelH != g_boundCtrlGemPanel) {
-			g_boundCtrlGemPanel = ctrlPanelH;
+		    ctrlPanelH != D2RL::Widgets::InvalidHandle) {
+			g_boundCtrlGemOpen = true;
 			ApplyControllerChatGemVisualsOnUiThread(ctx, ctrlPanelH, true);
+			if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, ctrlPanelH);
 		}
 	}
 }
@@ -718,11 +726,12 @@ void SyncControllerHoldHintOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 			}
 
 			// Compute HoldHint coords from Legend's actual screen X + exact shift delta (zero lag, exact alignment!)
-			const float scale = bgScreen.width / 1305.0f;
+			// charm-bag/Background sits at local (-22, -22) with width 1349 in CharmBagControllerPanelhd.json.
+			const float scale = bgScreen.width / 1349.0f;
 			const float shiftedLegendScreenX = legendScreen.x + static_cast<float>(g_legendShiftedX - legendLocal.x) * scale;
 			const int32_t newX = static_cast<int32_t>(std::lround((shiftedLegendScreenX - bgScreen.x) / scale))
-			                   - kHoldHintWidthLocal - kHoldHintGapLocal;
-			const int32_t newY = static_cast<int32_t>(std::lround((legendScreen.y - bgScreen.y) / scale));
+			                   - 22 - kHoldHintWidthLocal - kHoldHintGapLocal;
+			const int32_t newY = static_cast<int32_t>(std::lround((legendScreen.y - bgScreen.y) / scale)) - 22;
 
 			if (newX != g_lastHintX || newY != g_lastHintY) {
 				D2RL::Widgets::Rect newHintRect { newX, newY, kHoldHintWidthLocal, 103 };
@@ -779,7 +788,7 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* ctx, const D2RL::Overlay:
 }
 
 auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::SharedEvents::UiMessageEvent* event, void*) noexcept -> D2RL::SharedEvents::UiMessageAction {
-	if (!ctx || !event || !event->target || !event->command || !g_widgets) {
+	if (!ctx || !event || !event->target || !event->command || !g_widgets || g_stopping.load(std::memory_order_acquire)) {
 		return D2RL::SharedEvents::UiMessageAction::Continue;
 	}
 	if (std::strcmp(event->target, "CharmBag") != 0 || std::strcmp(event->command, "ToggleGem") != 0) {
@@ -795,14 +804,16 @@ auto __cdecl OnUiMessage(const D2RL::PluginContext* ctx, const D2RL::SharedEvent
 	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
 	if (g_widgets->findPanel(ctx, "charm-bag/CharmBagPanel", &panelH) == D2RL::Widgets::Result::Success &&
 	    panelH != D2RL::Widgets::InvalidHandle) {
-		g_boundGemPanel = panelH;
+		g_boundGemOpen = true;
 		ApplyChatGemVisualsOnUiThread(ctx, panelH, false);
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, panelH);
 	}
 	D2RL::Widgets::WidgetHandle ctrlPanelH = D2RL::Widgets::InvalidHandle;
 	if (g_widgets->findPanel(ctx, "charm-bag/CharmBagControllerPanel", &ctrlPanelH) == D2RL::Widgets::Result::Success &&
 	    ctrlPanelH != D2RL::Widgets::InvalidHandle) {
-		g_boundCtrlGemPanel = ctrlPanelH;
+		g_boundCtrlGemOpen = true;
 		ApplyControllerChatGemVisualsOnUiThread(ctx, ctrlPanelH, false);
+		if (g_widgets->releaseHandle) g_widgets->releaseHandle(ctx, ctrlPanelH);
 	}
 	ctx->LogInfo(g_chatGemActivated ? "Charm Bag: Gem Activated." : "Charm Bag: Gem Deactivated.");
 	return D2RL::SharedEvents::UiMessageAction::Consume;

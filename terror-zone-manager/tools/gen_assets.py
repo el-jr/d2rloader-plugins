@@ -6,6 +6,7 @@ build/d2rl-terror-zone-manager.mpq, and saves visual preview PNGs in build/."""
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
 import zlib
@@ -13,7 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance
 
 TOOLS_DIR = Path(__file__).resolve().parent
-UI_LIB = Path("/home/juni/d2r_mod_manager/ui_ref_library")
+UI_LIB = Path(os.environ.get("D2R_UI_REF_LIBRARY", str(TOOLS_DIR.parent.parent / "ui_ref_library")))
 for _p in (str(TOOLS_DIR), str(UI_LIB)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -682,8 +683,8 @@ def main() -> None:
 
     # 4. Pack and verify MPQ v1 archive
     expected_sprites = {
-        "tz-btn-synced":   ((86 * 4, 86), 4),
-        "tz-btn-desynced": ((86 * 4, 86), 4),
+        "tz-btn-synced":   ((92 * 4, 88), 4),
+        "tz-btn-desynced": ((92 * 4, 88), 4),
         "modal-bg":        ((1848, 1060), 1),
         "slot-btn":        ((790 * 4, 44), 4),
         "slot-btn-active": ((790 * 4, 44), 4),

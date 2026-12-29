@@ -19,7 +19,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "show-items-button",
 	.name        = "Show Items HUD Indicator",
-	.version     = "2.2.2",
+	.version     = "2.2.3",
 	.author      = "Juni",
 	.description = "Displays a non-clickable HUD indicator showing whether Show Items is ON or OFF in M&K and Controller modes.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -170,7 +170,7 @@ std::atomic<bool> g_forceUiRefresh { false };
 std::atomic<bool> g_resetHandles { false };
 std::atomic<bool> g_controllerShowItems { false };
 
-uint64_t g_lastSyncFrame          = 0;
+std::atomic<uint64_t> g_lastSyncFrame { 0 };
 int      g_lastShowState          = -1;
 int      g_lastHudVisible         = -1;
 int      g_lastIsController       = -1;
@@ -427,7 +427,7 @@ static void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 }
 
 static void __cdecl OnOverlayFrame(const D2RL::PluginContext* ctx, const D2RL::Overlay::Frame* frame, void*) noexcept {
-	if (ctx == nullptr || frame == nullptr || g_stopping.load(std::memory_order_acquire)) {
+	if (ctx == nullptr || frame == nullptr || !g_cfgEnabled || g_stopping.load(std::memory_order_acquire)) {
 		return;
 	}
 	if (!g_inGame.load(std::memory_order_acquire)) {
@@ -437,10 +437,10 @@ static void __cdecl OnOverlayFrame(const D2RL::PluginContext* ctx, const D2RL::O
 	const uint64_t f = frame->frameNumber;
 
 	// Queue UI state sync every 3 frames (~30-50ms)
-	if (f >= g_lastSyncFrame + 3 && g_threads != nullptr) {
+	if (f >= g_lastSyncFrame.load(std::memory_order_acquire) + 3 && g_threads != nullptr) {
 		bool expected = false;
 		if (g_uiSyncPending.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-			g_lastSyncFrame = f;
+			g_lastSyncFrame.store(f, std::memory_order_release);
 			if (g_threads->runOnUiThread(ctx, SyncUiOnUiThread, nullptr) != D2RL::Threads::Result::Success) {
 				g_uiSyncPending.store(false, std::memory_order_release);
 			}
@@ -449,16 +449,18 @@ static void __cdecl OnOverlayFrame(const D2RL::PluginContext* ctx, const D2RL::O
 }
 
 static void __cdecl OnGameplayEvent(const D2RL::PluginContext* context, const D2RL::Lifecycle::GameplayEvent* event, void*) noexcept {
-	if (context == nullptr || !D2RL::Lifecycle::HasGameplayEventField(event, D2RL::Lifecycle::GameplayEventRequiredSize)) {
+	if (context == nullptr || g_stopping.load(std::memory_order_acquire) ||
+	    !D2RL::Lifecycle::HasGameplayEventField(event, D2RL::Lifecycle::GameplayEventRequiredSize)) {
 		return;
 	}
 
 	switch (event->kind) {
 		case D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady:
 			g_inGame.store(true, std::memory_order_release);
+			g_controllerShowItems.store(false, std::memory_order_release);
 			g_forceUiRefresh.store(true, std::memory_order_release);
 			g_resetHandles.store(true, std::memory_order_release);
-			g_lastSyncFrame = 0;
+			g_lastSyncFrame.store(0, std::memory_order_release);
 			if (g_threads != nullptr) {
 				g_threads->runOnUiThread(context, SyncUiOnUiThread, nullptr);
 			}
