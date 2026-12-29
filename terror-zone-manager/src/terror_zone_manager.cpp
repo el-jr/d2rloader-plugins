@@ -12,6 +12,7 @@
 
 #include "tz_engine.h"
 #include "controller_input.h"
+#include "native_tooltip.h"
 
 #include <windows.h>
 
@@ -31,7 +32,7 @@ constexpr D2RL::PluginInfo kPluginInfo{
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "terror-zone-manager",
 	.name        = "Terror Zone Manager",
-	.version     = "2.5.5",
+	.version     = "2.5.10",
 	.author      = "Juni",
 	.description = "Read-only daily Terror Zone schedule and multi-zone custom 30-minute rotation for Single Player.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::NativeHooks,
@@ -71,6 +72,9 @@ D2RL::Lifecycle::ListenerHandle         g_gameplayLsnLeft   = 0;
 D2RL::Lifecycle::ListenerHandle         g_dataTablesLsn     = 0;
 D2RL::SharedEvents::ListenerHandle      g_uiMsgLsn          = 0;
 D2RL::Overlay::CallbackHandle           g_frameCb           = 0;
+D2RL::Overlay::ListenerHandle           g_tooltipLsn        = D2RL::Overlay::InvalidListenerHandle;
+NativeTooltip::Renderer                 g_ctrlTooltip;
+std::string                             g_lastBarTip;
 D2RL::Input::KeyListenerHandle          g_keyLsn            = 0;
 
 // Dynamic state
@@ -336,13 +340,18 @@ std::string BuildBarLayoutJson() {
       }
     },
     {
-      "type": "ImageWidget",
+      "type": "Widget",
       "name": "TzFocusRing",
       "fields": {
-        "rect": { "x": -14, "y": -16, "width": 94, "height": 94 },
-        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
         "visible": false
-      }
+      },
+      "children": [
+        { "type": "RectangleWidget", "name": "TzRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "TzRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+      ]
     }
   ]
 })json";
@@ -1179,7 +1188,7 @@ void RefreshModalContents(const D2RL::PluginContext* ctx, bool fullRefresh) noex
 // ---------------------------------------------------------------------------
 void HandleAction(const char* cmd) noexcept;
 
-void RestoreMainMenuControllerFocus(const D2RL::PluginContext* ctx) noexcept {
+void FocusMainMenuWidget(const D2RL::PluginContext* ctx, const char* preferredName) noexcept {
 	if (g_lastIsController != 1 || !g_widgets ||
 	    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
 		return;
@@ -1188,14 +1197,22 @@ void RestoreMainMenuControllerFocus(const D2RL::PluginContext* ctx) noexcept {
 	if (g_widgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
 	    mainMenu != D2RL::Widgets::InvalidHandle) {
 		D2RL::Widgets::WidgetHandle targetH = D2RL::Widgets::InvalidHandle;
-		if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
+		if (!preferredName ||
+		    g_widgets->findWidget(ctx, mainMenu, preferredName, &targetH) != D2RL::Widgets::Result::Success ||
 		    targetH == D2RL::Widgets::InvalidHandle) {
-			g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
+			if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
+			    targetH == D2RL::Widgets::InvalidHandle) {
+				g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
+			}
 		}
 		if (targetH != D2RL::Widgets::InvalidHandle) {
 			(void)g_widgets->focusWidget(ctx, targetH);
 		}
 	}
+}
+
+void RestoreMainMenuControllerFocus(const D2RL::PluginContext* ctx) noexcept {
+	FocusMainMenuWidget(ctx, "QuickPlayButton");
 }
 
 void UpdateModalControllerGlyphs(const D2RL::PluginContext* ctx) noexcept {
@@ -1359,11 +1376,45 @@ bool IsSeedBarRingVisible(const D2RL::PluginContext* ctx) noexcept {
 }
 
 void PollBarControllerOnUiThread(const D2RL::PluginContext* ctx, bool wantBar) noexcept {
+	static bool g_prevSeedRingVisible = false;
+
+	auto updateCtrlTooltip = [&](bool show) {
+		if (!show || g_barWidget == D2RL::Widgets::InvalidHandle || g_lastBarTip.empty() ||
+		    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetScreenRectFieldEnd)) {
+			g_ctrlTooltip.Clear();
+			return;
+		}
+		D2RL::Widgets::WidgetHandle btnH = D2RL::Widgets::InvalidHandle;
+		const char* btnName = (g_barShownState == 1) ? "TzBtnDesynced" : "TzBtnSynced";
+		if (g_widgets->findWidget(ctx, g_barWidget, btnName, &btnH) == D2RL::Widgets::Result::Success &&
+		    btnH != D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::ScreenRect sr{};
+			if (g_widgets->getWidgetScreenRect(ctx, btnH, &sr) == D2RL::Widgets::Result::Success) {
+				D2RL::Widgets::Point uiPt { sr.x + sr.width * 0.5f, sr.y };
+				D2RL::Widgets::Point ovPt = uiPt;
+				if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceUiToOverlayPointFieldEnd) &&
+				    g_widgets->uiToOverlayPoint) {
+					(void)g_widgets->uiToOverlayPoint(ctx, &uiPt, &ovPt);
+				}
+				g_ctrlTooltip.Set(true, g_lastBarTip, ovPt.x, ovPt.y);
+				return;
+			}
+		}
+		g_ctrlTooltip.Clear();
+	};
+
 	auto clearFocus = [&]() {
 		if (g_tzBarFocused.exchange(false, std::memory_order_acq_rel)) {
 			if (g_barWidget != D2RL::Widgets::InvalidHandle) {
 				SetVisible(ctx, g_barWidget, "TzFocusRing", false);
 			}
+		}
+		g_ctrlTooltip.Clear();
+	};
+
+	auto clearNativeFocus = [&]() {
+		if (g_widgets && D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceClearFocusFieldEnd)) {
+			(void)g_widgets->clearFocus(ctx);
 		}
 	};
 
@@ -1371,18 +1422,28 @@ void PollBarControllerOnUiThread(const D2RL::PluginContext* ctx, bool wantBar) n
 	    g_barWidget == D2RL::Widgets::InvalidHandle ||
 	    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetUiFocusFieldEnd)) {
 		clearFocus();
+		g_prevSeedRingVisible = false;
 		return;
 	}
 
+	const bool curSeedRingVisible = IsSeedBarRingVisible(ctx);
+	const bool seedRingActive     = curSeedRingVisible || g_prevSeedRingVisible;
+	g_prevSeedRingVisible         = curSeedRingVisible;
+
 	D2RL::Widgets::UiFocus focus{};
 	focus.structSize = D2RL::Widgets::UiFocusSize;
-	const bool onSettingsBtn =
-		(g_widgets->getUiFocus(ctx, &focus) == D2RL::Widgets::Result::Success) &&
-		((focus.focused.flags & D2RL::Widgets::FocusPresent) != 0) &&
-		(std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0);
+	const bool focusOk = (g_widgets->getUiFocus(ctx, &focus) == D2RL::Widgets::Result::Success);
+	const bool hasFocus = focusOk && ((focus.focused.flags & D2RL::Widgets::FocusPresent) != 0);
+	const bool onSettingsBtn = hasFocus && (std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0);
 
-	if (!onSettingsBtn) {
+	if (hasFocus && !onSettingsBtn) {
 		clearFocus();
+		g_controller.Poll(g_frameCounter.load(std::memory_order_relaxed));
+		return;
+	}
+
+	const bool tzFocused = g_tzBarFocused.load(std::memory_order_acquire);
+	if (!tzFocused && !onSettingsBtn) {
 		g_controller.Poll(g_frameCounter.load(std::memory_order_relaxed));
 		return;
 	}
@@ -1391,16 +1452,21 @@ void PollBarControllerOnUiThread(const D2RL::PluginContext* ctx, bool wantBar) n
 		return;
 	}
 
-	if (!g_tzBarFocused.load(std::memory_order_acquire)) {
-		if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) && !IsSeedBarRingVisible(ctx)) {
+	if (!tzFocused) {
+		if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) && !seedRingActive) {
 			g_tzBarFocused.store(true, std::memory_order_release);
 			SetVisible(ctx, g_barWidget, "TzFocusRing", true);
+			updateCtrlTooltip(true);
+			clearNativeFocus();
 		}
 	} else {
 		if (g_controller.Pressed(ControllerInput::kBtnDpadRight) ||
-		    g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
 		    g_controller.Pressed(ControllerInput::kBtnB)) {
 			clearFocus();
+			FocusMainMenuWidget(ctx, "D2RLoaderSettingsButton");
+		} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp)) {
+			clearFocus();
+			FocusMainMenuWidget(ctx, "QuickPlayButton");
 		} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
 			g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
 			clearFocus();
@@ -1484,7 +1550,8 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 				if (!g_barEventsBound) {
 					BindClick(ctx, g_barWidget, "TzBtnSynced",   "OpenModal");
 					BindClick(ctx, g_barWidget, "TzBtnDesynced", "OpenModal");
-					SetVisible(ctx, g_barWidget, "TzFocusRing", g_tzBarFocused.load(std::memory_order_acquire));
+					const bool tzFoc = g_tzBarFocused.load(std::memory_order_acquire);
+					SetVisible(ctx, g_barWidget, "TzFocusRing", tzFoc);
 					g_barEventsBound = true;
 				}
 				const int64_t realNow = TzEngine::RealUnixTime();
@@ -1510,6 +1577,7 @@ void SyncUiOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 						TzEngine::DisplayNameForZoneId(snap.activeId) + " (" + remStr + " left)\nNext: " +
 						TzEngine::DisplayNameForZoneId(snap.nextId) + "\nClick to edit zones or resync";
 				}
+				g_lastBarTip = tip;
 				SetTooltip(ctx, g_barWidget, "TzBtnSynced",   tip);
 				SetTooltip(ctx, g_barWidget, "TzBtnDesynced", tip);
 			}
@@ -1971,6 +2039,20 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	frameReg.callback   = OnFrame;
 	g_overlay->registerFrameCallback(context, &frameReg, &g_frameCb);
 
+	if (D2RL::HasOverlayServiceField(g_overlay, D2RL::OverlayServiceRegisterFrameListenerFieldEnd) &&
+	    g_overlay->registerFrameListener) {
+		D2RL::Overlay::FrameListenerRegistration flr{};
+		flr.structSize = D2RL::Overlay::FrameListenerRegistrationSize;
+		flr.phase      = D2RL::Overlay::Phase::AfterGameUi;
+		flr.callback   = [](const D2RL::PluginContext* cbCtx, const D2RL::Overlay::Frame* frame, void*) noexcept -> D2RL::Overlay::FrameResult {
+			if (!g_stopping.load(std::memory_order_acquire)) {
+				g_ctrlTooltip.Draw(cbCtx, g_overlay, frame);
+			}
+			return D2RL::Overlay::FrameResult::Drawn;
+		};
+		(void)g_overlay->registerFrameListener(context, &flr, &g_tooltipLsn);
+	}
+
 	if (D2RL::HasInputServiceField(g_input, D2RL::InputServiceRegisterKeyListenerFieldEnd)) {
 		D2RL::Input::KeyListenerRegistration keyReg{};
 		keyReg.structSize = D2RL::Input::KeyListenerRegistrationSize;
@@ -1986,6 +2068,13 @@ D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin(const D2RL::PluginContext* context
 	g_stopping.store(true, std::memory_order_release);
 	if (!context) return;
 
+	if (g_overlay && g_tooltipLsn != D2RL::Overlay::InvalidListenerHandle &&
+	    D2RL::HasOverlayServiceField(g_overlay, D2RL::OverlayServiceUnregisterListenerFieldEnd) &&
+	    g_overlay->unregisterListener) {
+		g_overlay->unregisterListener(context, g_tooltipLsn);
+		g_tooltipLsn = D2RL::Overlay::InvalidListenerHandle;
+	}
+	g_ctrlTooltip.Shutdown(context, g_overlay);
 	if (g_overlay && g_frameCb)     g_overlay->unregisterFrameCallback(context, g_frameCb);
 	if (g_input && g_keyLsn)        g_input->unregisterKeyListener(context, g_keyLsn);
 	if (g_shared && g_uiMsgLsn)     g_shared->unregisterUiMessageListener(context, g_uiMsgLsn);

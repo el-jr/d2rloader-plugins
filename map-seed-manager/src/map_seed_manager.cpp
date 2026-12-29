@@ -3,6 +3,7 @@
 
 #include <D2RLPlugin/api.h>
 #include "controller_input.h"
+#include "native_tooltip.h"
 #include "embedded_bar_buttons.h"
 #include "embedded_ui_kit.h"
 #include "seed_storage.h"
@@ -22,7 +23,7 @@ static constexpr D2RL::PluginInfo kPluginInfo {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "map-seed-manager",
 	.name        = "Map Seed Manager",
-	.version     = "3.10.4",
+	.version     = "3.10.10",
 	.author      = "Juni",
 	.description = "Global offline map seed bookmarks with custom titles and past 10 recent seeds.",
 	.flags       = D2RL::PluginFlags::Client,
@@ -102,22 +103,32 @@ static constexpr char kSeedBarLayoutJson[] = R"json({
       }
     },
     {
-      "type": "ImageWidget",
+      "type": "Widget",
       "name": "RerollFocusRing",
       "fields": {
-        "rect": { "x": -14, "y": -16, "width": 94, "height": 94 },
-        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "rect": { "x": 0, "y": 0, "width": 86, "height": 86 },
         "visible": false
-      }
+      },
+      "children": [
+        { "type": "RectangleWidget", "name": "RerollRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "RerollRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+      ]
     },
     {
-      "type": "ImageWidget",
+      "type": "Widget",
       "name": "SeedsFocusRing",
       "fields": {
-        "rect": { "x": 90, "y": -16, "width": 94, "height": 94 },
-        "filename": "Controller/HoverImages/OnlineGameplay_Hover",
+        "rect": { "x": 104, "y": 0, "width": 86, "height": 86 },
         "visible": false
-      }
+      },
+      "children": [
+        { "type": "RectangleWidget", "name": "SeedsRingT", "fields": { "rect": { "x": -3, "y": -3, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingB", "fields": { "rect": { "x": -3, "y": 86, "width": 92, "height": 3 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingL", "fields": { "rect": { "x": -3, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } },
+        { "type": "RectangleWidget", "name": "SeedsRingR", "fields": { "rect": { "x": 86, "y": 0,  "width": 3,  "height": 86 }, "color": [0.96, 0.89, 0.62, 0.98] } }
+      ]
     }
   ]
 })json";
@@ -845,6 +856,8 @@ const D2RL::LifecycleService*   g_lifecycle = nullptr;
 const D2RL::SharedEventService* g_shared    = nullptr;
 const D2RL::ThreadService*      g_threads   = nullptr;
 const D2RL::OverlayService*     g_overlay   = nullptr;
+D2RL::Overlay::ListenerHandle   g_tooltipLsn = D2RL::Overlay::InvalidListenerHandle;
+NativeTooltip::Renderer         g_ctrlTooltip;
 const D2RL::InputService*       g_input     = nullptr;
 
 D2RL::Panels::RegistrationHandle g_barHandle   = D2RL::Panels::InvalidHandle;
@@ -942,6 +955,7 @@ int  g_toggleApplyStage        = 0;
 bool g_toggleApplyDesired      = false;
 int  g_toggleApplyTicks        = 0;
 int  g_toggleApplyVisibleTicks = 0;
+int  g_refocusPlayTicks        = 0;
 
 ULONGLONG   g_lastUiMsgTick = 0;
 std::string g_lastUiMsgCmd;
@@ -1075,6 +1089,8 @@ static bool VerifySettingsPanelPopulated(const D2RL::PluginContext* ctx, D2RL::W
 	return true;
 }
 
+static void FocusMainMenuWidget(const D2RL::PluginContext* ctx, const char* preferredName) noexcept;
+
 static bool TryApplyAlwaysGenNewMapsToSettingsPanel(const D2RL::PluginContext* ctx, bool desired, const char** outMismatchWidget = nullptr) noexcept {
 	if (!D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceSetToggleStateFieldEnd)) return false;
 	D2RL::Widgets::WidgetHandle settingsPanel = D2RL::Widgets::InvalidHandle;
@@ -1101,6 +1117,10 @@ static bool TryApplyAlwaysGenNewMapsToSettingsPanel(const D2RL::PluginContext* c
 	// SetAlwaysGenerateNewMaps stages the toggle value; ApplyAndClose commits it to live RAM (-resetofflinemaps) & d2rloader.toml.
 	DispatchAction(ctx, "D2RLoaderSettingsPanelMessage", "SetAlwaysGenerateNewMaps", nullptr);
 	DispatchAction(ctx, "D2RLoaderSettingsPanelMessage", "ApplyAndClose", nullptr);
+	if (g_lastIsController == 1 && !g_modalOpened) {
+		g_refocusPlayTicks = 10;
+		FocusMainMenuWidget(ctx, "QuickPlayButton");
+	}
 	const bool persisted = (SeedMgr::ReadAlwaysGenerateNewMapsFromToml(!desired) == desired);
 	D2RL::LogInfoF(ctx, "Map Seed Manager: synced D2RLoader 'Generate new map layouts' -> %s (persisted=%s).",
 		desired ? "ON" : "OFF", persisted ? "true" : "false");
@@ -1281,6 +1301,9 @@ static void UpdateTitleDisplay(const D2RL::PluginContext* ctx) noexcept {
 	}
 }
 
+std::string g_lastRerollTip;
+std::string g_lastManageTip;
+
 static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	bool freshlyBound = false;
 	if (g_barWidget == D2RL::Widgets::InvalidHandle) {
@@ -1336,6 +1359,7 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 	const std::string rerollTip = g_alwaysGenNewMaps
 		? "Generate New Map Layouts: ON\nNew map layout each offline game\nClick to turn OFF"
 		: "Generate New Map Layouts: OFF\nKeeps current offline map layout\nClick to turn ON";
+	g_lastRerollTip = rerollTip;
 	SetTooltip(ctx, g_barWidget, "RerollBtnOn", rerollTip);
 	SetTooltip(ctx, g_barWidget, "RerollBtnOff", rerollTip);
 
@@ -1413,8 +1437,9 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 			SetVisible(ctx, g_barWidget, "ManageBtnUnsaved", true);
 			g_lastShownSeedsSaved = 0;
 		}
-		SetTooltip(ctx, g_barWidget, "ManageBtnSaved", "Map Seeds\nNo offline characters found");
-		SetTooltip(ctx, g_barWidget, "ManageBtnUnsaved", "Map Seeds\nNo offline characters found");
+		g_lastManageTip = "Map Seeds\nNo offline characters found";
+		SetTooltip(ctx, g_barWidget, "ManageBtnSaved", g_lastManageTip);
+		SetTooltip(ctx, g_barWidget, "ManageBtnUnsaved", g_lastManageTip);
 		return;
 	}
 
@@ -1437,6 +1462,7 @@ static void UpdateSeedBarUi(const D2RL::PluginContext* ctx) noexcept {
 		: (g_alwaysGenNewMaps
 			? ("Unsaved - New Map Each Game (" + ch->difficulty + ")")
 			: ("Unsaved - " + ch->difficulty + " (" + SeedMgr::FormatSeedHex(ch->seed) + ")"));
+	g_lastManageTip = manageTip;
 	SetTooltip(ctx, g_barWidget, "ManageBtnSaved", manageTip);
 	SetTooltip(ctx, g_barWidget, "ManageBtnUnsaved", manageTip);
 }
@@ -1836,22 +1862,8 @@ static void CloseSeedModal(const D2RL::PluginContext* ctx) noexcept {
 	g_focusModalOnBind = false;
 	g_presetPickerOpen = false;
 
-	// Restore native controller focus back to MainMenuPanel so D-Pad/stick navigation resumes immediately.
-	if (g_lastIsController == 1 &&
-	    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
-		D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
-		if (g_widgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
-		    mainMenu != D2RL::Widgets::InvalidHandle) {
-			D2RL::Widgets::WidgetHandle targetH = D2RL::Widgets::InvalidHandle;
-			if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
-			    targetH == D2RL::Widgets::InvalidHandle) {
-				g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
-			}
-			if (targetH != D2RL::Widgets::InvalidHandle) {
-				(void)g_widgets->focusWidget(ctx, targetH);
-			}
-		}
-	}
+	// Restore native controller focus back to MainMenuPanel's Play button.
+	FocusMainMenuWidget(ctx, "QuickPlayButton");
 }
 
 static void OpenSeedModal(const D2RL::PluginContext* ctx, bool fromController) noexcept {
@@ -1995,6 +2007,31 @@ static void SetSeedBarFocusSlot(const D2RL::PluginContext* ctx, int slot) noexce
 	if (g_barWidget != D2RL::Widgets::InvalidHandle) {
 		SetVisible(ctx, g_barWidget, "RerollFocusRing", slot == 0);
 		SetVisible(ctx, g_barWidget, "SeedsFocusRing",  slot == 1);
+		if (slot >= 0 && D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetWidgetScreenRectFieldEnd)) {
+			const char* btnName = (slot == 0)
+				? (g_alwaysGenNewMaps ? "RerollBtnOn" : "RerollBtnOff")
+				: (g_lastShownSeedsSaved == 1 ? "ManageBtnSaved" : "ManageBtnUnsaved");
+			const std::string& tip = (slot == 0) ? g_lastRerollTip : g_lastManageTip;
+			D2RL::Widgets::WidgetHandle btnH = D2RL::Widgets::InvalidHandle;
+			if (!tip.empty() &&
+			    g_widgets->findWidget(ctx, g_barWidget, btnName, &btnH) == D2RL::Widgets::Result::Success &&
+			    btnH != D2RL::Widgets::InvalidHandle) {
+				D2RL::Widgets::ScreenRect sr {};
+				if (g_widgets->getWidgetScreenRect(ctx, btnH, &sr) == D2RL::Widgets::Result::Success) {
+					D2RL::Widgets::Point uiPt { sr.x + sr.width * 0.5f, sr.y };
+					D2RL::Widgets::Point ovPt = uiPt;
+					if (D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceUiToOverlayPointFieldEnd) &&
+					    g_widgets->uiToOverlayPoint) {
+						(void)g_widgets->uiToOverlayPoint(ctx, &uiPt, &ovPt);
+					}
+					g_ctrlTooltip.Set(true, tip, ovPt.x, ovPt.y);
+					return;
+				}
+			}
+		}
+		g_ctrlTooltip.Clear();
+	} else {
+		g_ctrlTooltip.Clear();
 	}
 }
 
@@ -2016,26 +2053,66 @@ static bool IsTzBarRingVisible(const D2RL::PluginContext* ctx) noexcept {
 	return false;
 }
 
+static void FocusMainMenuWidget(const D2RL::PluginContext* ctx, const char* preferredName) noexcept {
+	if (g_lastIsController != 1 || !g_widgets ||
+	    !D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceFocusWidgetFieldEnd)) {
+		return;
+	}
+	D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
+	if (g_widgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
+	    mainMenu != D2RL::Widgets::InvalidHandle) {
+		D2RL::Widgets::WidgetHandle targetH = D2RL::Widgets::InvalidHandle;
+		if (!preferredName ||
+		    g_widgets->findWidget(ctx, mainMenu, preferredName, &targetH) != D2RL::Widgets::Result::Success ||
+		    targetH == D2RL::Widgets::InvalidHandle) {
+			if (g_widgets->findWidget(ctx, mainMenu, "D2RLoaderSettingsButton", &targetH) != D2RL::Widgets::Result::Success ||
+			    targetH == D2RL::Widgets::InvalidHandle) {
+				g_widgets->findWidget(ctx, mainMenu, "QuickPlayButton", &targetH);
+			}
+		}
+		if (targetH != D2RL::Widgets::InvalidHandle) {
+			(void)g_widgets->focusWidget(ctx, targetH);
+		}
+	}
+}
+
 static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
+	static bool g_prevTzRingVisible = false;
+
+	auto clearNativeFocus = [&]() {
+		if (g_widgets && D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceClearFocusFieldEnd)) {
+			(void)g_widgets->clearFocus(ctx);
+		}
+	};
+
 	if (!g_cfgControllerEnabled || !g_controller.IsAvailable()) {
 		SetSeedBarFocusSlot(ctx, -1);
+		g_prevTzRingVisible = false;
 		return;
 	}
 
+	const bool curTzRingVisible = IsTzBarRingVisible(ctx);
+	const bool tzRingActive     = curTzRingVisible || g_prevTzRingVisible;
+	g_prevTzRingVisible         = curTzRingVisible;
+
 	// Check whether D2R's native controller focus is currently on D2RLoaderSettingsButton
+	bool hasFocus      = false;
 	bool onSettingsBtn = false;
-	if (!g_modalOpened && g_lastIsController == 1 &&
-	    g_barWidget != D2RL::Widgets::InvalidHandle &&
-	    D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetUiFocusFieldEnd)) {
+	const bool canUseBarFocus = (!g_modalOpened && g_lastIsController == 1 &&
+	                             g_barWidget != D2RL::Widgets::InvalidHandle &&
+	                             D2RL::HasWidgetServiceField(g_widgets, D2RL::WidgetServiceGetUiFocusFieldEnd));
+	if (canUseBarFocus) {
 		D2RL::Widgets::UiFocus focus {};
 		focus.structSize = D2RL::Widgets::UiFocusSize;
 		if (g_widgets->getUiFocus(ctx, &focus) == D2RL::Widgets::Result::Success &&
-		    (focus.focused.flags & D2RL::Widgets::FocusPresent) != 0 &&
-		    std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0) {
-			onSettingsBtn = true;
+		    (focus.focused.flags & D2RL::Widgets::FocusPresent) != 0) {
+			hasFocus = true;
+			if (std::strcmp(focus.focused.widgetName, "D2RLoaderSettingsButton") == 0) {
+				onSettingsBtn = true;
+			}
 		}
 	}
-	if (!onSettingsBtn) {
+	if (!canUseBarFocus || (hasFocus && !onSettingsBtn)) {
 		SetSeedBarFocusSlot(ctx, -1);
 	}
 
@@ -2046,34 +2123,47 @@ static void PollControllerOnUiThread(const D2RL::PluginContext* ctx) noexcept {
 			SetSeedBarFocusSlot(ctx, -1);
 			return;
 		}
-		if (onSettingsBtn) {
-			const int slot = g_seedBarFocusSlot.load(std::memory_order_acquire);
+		const int slot = g_seedBarFocusSlot.load(std::memory_order_acquire);
+		if (canUseBarFocus && (onSettingsBtn || slot >= 0)) {
 			if (slot == -1) {
-				if (g_controller.Pressed(ControllerInput::kBtnDpadRight) && !IsTzBarRingVisible(ctx)) {
+				if (onSettingsBtn && g_controller.Pressed(ControllerInput::kBtnDpadRight) && !tzRingActive) {
 					SetSeedBarFocusSlot(ctx, 0);
+					clearNativeFocus();
 					return;
 				}
 			} else if (slot == 0) {
 				if (g_controller.Pressed(ControllerInput::kBtnDpadRight)) {
 					SetSeedBarFocusSlot(ctx, 1);
+					clearNativeFocus();
 					return;
 				} else if (g_controller.Pressed(ControllerInput::kBtnDpadLeft) ||
-				           g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
 				           g_controller.Pressed(ControllerInput::kBtnB)) {
 					SetSeedBarFocusSlot(ctx, -1);
+					FocusMainMenuWidget(ctx, "D2RLoaderSettingsButton");
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp)) {
+					SetSeedBarFocusSlot(ctx, -1);
+					FocusMainMenuWidget(ctx, "QuickPlayButton");
 					return;
 				} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
 					g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
+					SetSeedBarFocusSlot(ctx, -1);
 					RequestSetAlwaysGenNewMaps(ctx, !g_alwaysGenNewMaps);
+					FocusMainMenuWidget(ctx, "QuickPlayButton");
 					return;
 				}
 			} else if (slot == 1) {
 				if (g_controller.Pressed(ControllerInput::kBtnDpadLeft)) {
 					SetSeedBarFocusSlot(ctx, 0);
+					clearNativeFocus();
 					return;
-				} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp) ||
-				           g_controller.Pressed(ControllerInput::kBtnB)) {
+				} else if (g_controller.Pressed(ControllerInput::kBtnB)) {
 					SetSeedBarFocusSlot(ctx, -1);
+					FocusMainMenuWidget(ctx, "D2RLoaderSettingsButton");
+					return;
+				} else if (g_controller.Pressed(ControllerInput::kBtnDpadUp)) {
+					SetSeedBarFocusSlot(ctx, -1);
+					FocusMainMenuWidget(ctx, "QuickPlayButton");
 					return;
 				} else if (g_controller.Pressed(ControllerInput::kBtnA)) {
 					g_suppressSettingsUntilMs.store(GetTickCount64() + 500, std::memory_order_release);
@@ -2359,6 +2449,18 @@ static void SyncMainMenuOnUiThread(const D2RL::PluginContext* ctx, void*) noexce
 			g_toggleApplyVisibleTicks = 0;
 			RefreshAlwaysGenNewMapsState(ctx);
 			g_barNeedsSync            = true;
+		}
+	}
+
+	if (g_refocusPlayTicks > 0) {
+		D2RL::Widgets::WidgetHandle sp = D2RL::Widgets::InvalidHandle;
+		const bool spOpen = (g_widgets->findPanel(ctx, "D2RLoaderSettingsPanel", &sp) == D2RL::Widgets::Result::Success &&
+		                     sp != D2RL::Widgets::InvalidHandle && IsSettingsPanelVisible(ctx, sp));
+		if (!spOpen) {
+			--g_refocusPlayTicks;
+			if (g_lastIsController == 1 && !g_modalOpened) {
+				FocusMainMenuWidget(ctx, "QuickPlayButton");
+			}
 		}
 	}
 
@@ -2790,6 +2892,20 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) 
 	if (g_overlay->registerFrameCallback(context, &overlayReg, &overlayH) != D2RL::Overlay::Result::Success) {
 		D2RL::LogError(context, "Map Seed Manager: failed to register overlay frame callback.");
 		return false;
+	}
+
+	if (D2RL::HasOverlayServiceField(g_overlay, D2RL::OverlayServiceRegisterFrameListenerFieldEnd) &&
+	    g_overlay->registerFrameListener) {
+		D2RL::Overlay::FrameListenerRegistration flr {};
+		flr.structSize = D2RL::Overlay::FrameListenerRegistrationSize;
+		flr.phase      = D2RL::Overlay::Phase::AfterGameUi;
+		flr.callback   = [](const D2RL::PluginContext* cbCtx, const D2RL::Overlay::Frame* frame, void*) noexcept -> D2RL::Overlay::FrameResult {
+			if (!g_stopping.load(std::memory_order_acquire)) {
+				g_ctrlTooltip.Draw(cbCtx, g_overlay, frame);
+			}
+			return D2RL::Overlay::FrameResult::Drawn;
+		};
+		(void)g_overlay->registerFrameListener(context, &flr, &g_tooltipLsn);
 	}
 
 	g_stopping.store(false, std::memory_order_release);
